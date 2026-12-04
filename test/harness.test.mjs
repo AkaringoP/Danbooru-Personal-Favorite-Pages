@@ -26,8 +26,17 @@ test('only the test bundle carries the probe', () => {
   assert.doesNotMatch(published, /pfpProbe|exposeForTests|new Function/);
 });
 
+// The v1.x release (1.1.1), kept from the monorepo's old install path.
+const V1_PATH = './fixtures/v1.1.1.user.js';
+const REPO_URL =
+    'https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages';
+// Where releases were published until v2.4.0: the AkaringoP/JavaScripts
+// monorepo's build branch, which keeps v2.4.1 (it points here).
+const MONOREPO_BUILD_URL = 'https://github.com/AkaringoP/JavaScripts/raw/' +
+    'refs/heads/build/PersonalFavoritePages.user.js';
+
 test('the published header keeps what tells installs apart', () => {
-  const v1 = header(read('../PersonalFavoritePages.user.js'));
+  const v1 = header(read(V1_PATH));
   const published = header(read('../dist/PersonalFavoritePages.user.js'));
   for (const key of ['name', 'namespace', 'match', 'run-at', 'author',
     'license', 'icon', 'description']) {
@@ -40,21 +49,24 @@ test('the published header keeps what tells installs apart', () => {
     'GM_setValue', 'GM_xmlhttpRequest']);
   assert.deepEqual(published.connect, ['github.com', 'api.github.com',
     'gist.githubusercontent.com']);
-  const buildUrl = 'https://github.com/AkaringoP/JavaScripts/raw/refs/' +
-      'heads/build/PersonalFavoritePages.user.js';
+  const buildUrl = `${REPO_URL}/raw/refs/heads/build/` +
+      'PersonalFavoritePages.user.js';
   assert.deepEqual(published.updateURL, [buildUrl]);
   assert.deepEqual(published.downloadURL, [buildUrl]);
+  assert.deepEqual(published.homepageURL, [REPO_URL]);
+  assert.deepEqual(published.supportURL, [`${REPO_URL}/issues`]);
   assert.match(read('../src/version.ts'),
       new RegExp(`APP_VERSION = '${published.version[0]}'`));
 });
 
-test('the old install path hands installs over to the build branch', () => {
-  // The transition release (T2T): an install from the old path takes it as
-  // an update, then updates from the build branch to the release there.
-  const v1 = header(read('../PersonalFavoritePages.user.js'));
+test('the old install path hands installs over to the monorepo build', () => {
+  // The transition release (T2T): an install from the monorepo's old path
+  // takes it as an update, then updates from the monorepo's build branch,
+  // where v2.4.1 sends it on to this repository's.
+  const v1 = header(read(V1_PATH));
   const published = header(read('../dist/PersonalFavoritePages.user.js'));
-  assert.deepEqual(v1.updateURL, published.updateURL);
-  assert.deepEqual(v1.downloadURL, published.downloadURL);
+  assert.deepEqual(v1.updateURL, [MONOREPO_BUILD_URL]);
+  assert.deepEqual(v1.downloadURL, [MONOREPO_BUILD_URL]);
   const parts = (version) => version.split('.').map(Number);
   const [old, release] = [parts(v1.version[0]), parts(published.version[0])];
   const diff = release.map((n, i) => n - (old[i] ?? 0)).find((d) => d !== 0);

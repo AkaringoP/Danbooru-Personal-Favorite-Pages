@@ -33,7 +33,7 @@ export function syncErrorText(
     }
     case 'missing':
     case 'invalid':
-      return 'GitHub refused a request. Try again later; if it keeps failing, report it at github.com/AkaringoP/JavaScripts/issues.';
+      return 'GitHub refused a request. Try again later; if it keeps failing, report it at github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/issues.';
     case 'version':
       return 'Your synced list was written by a newer version of Favorite Pages. Update the script, then try again.';
     case 'key':

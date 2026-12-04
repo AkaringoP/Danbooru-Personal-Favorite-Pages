@@ -125,8 +125,8 @@ test('the README link opens in a new tab without an opener', async () => {
   const dialog = await openHelp(loaded);
   const link = dialog.querySelector('.pfp-help-more a');
   assert.equal(link.getAttribute('href'),
-      'https://github.com/AkaringoP/JavaScripts/blob/main/' +
-      'PersonalFavoritePages/README.md');
+      'https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/blob/' +
+      'main/README.md');
   assert.equal(link.target, '_blank');
   assert.ok(link.rel.split(' ').includes('noopener'));
 });

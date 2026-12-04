@@ -4,7 +4,7 @@ A Tampermonkey userscript that keeps your own list of Danbooru **pages** — sea
 
 Danbooru's favorites hold posts, and saved searches hold tag searches. This holds the rest: `/post_versions?search[updater_name]=…`, a forum thread you follow, `/reports/posts?…`, the wiki page you keep checking, an API address.
 
-[**Click here to install**](https://github.com/AkaringoP/JavaScripts/raw/refs/heads/build/PersonalFavoritePages.user.js) — requires [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/).
+[**Click here to install**](https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/raw/refs/heads/build/PersonalFavoritePages.user.js) — requires [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/).
 
 Permissions: the list itself needs none. **Sync through GitHub**, off until you turn it on, needs the manager's requests to `github.com`, `api.github.com` and `gist.githubusercontent.com` and its own storage (`GM_xmlhttpRequest`, `GM_getValue`, `GM_setValue`, `GM_deleteValue`), for the sign-in and the token. From v2.4.0 on, your manager may show these permissions when it updates the script, or ask the first time sync reaches GitHub.
 
@@ -229,6 +229,7 @@ The keys also show in Danbooru's own keyboard shortcuts window (`?`), under **Fa
 
 ## Compatibility
 
+- Until v2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts). An install from there moves here by itself on its next update (v2.4.1); nothing to do, and the list stays as it is.
 - Tested with Tampermonkey on Chrome (Windows) and a userscript manager on Firefox for Android.
 - Runs on `danbooru.donmai.us` only; other Danbooru sites have separate storage.
 
@@ -246,4 +247,4 @@ Major and minor versions; every release, fixes included, is in [CHANGELOG.md](CH
 
 ## License
 
-MIT. See the repository [LICENSE](https://github.com/AkaringoP/JavaScripts/blob/main/LICENSE) for details.
+MIT. See [LICENSE](LICENSE) for details.

@@ -2,14 +2,18 @@ import {defineConfig} from 'vite';
 import monkey from 'vite-plugin-monkey';
 import {APP_VERSION} from './src/version.ts';
 
-const RAW_URL = 'https://github.com/AkaringoP/JavaScripts/raw/refs/heads';
+const REPO_URL =
+  'https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages';
+const RAW_URL = `${REPO_URL}/raw/refs/heads`;
 
 /**
  * Where each published build lives, at the branch's root: production on
- * the monorepo's build branch next to the other projects' bundles (existing
- * installs move here through the old path's transition release, T2T), the
- * development variant on testbuild, which every push to a working branch
- * replaces (.github/workflows/pfp-testbuild.yml).
+ * the build branch (.github/workflows/build.yml), the development variant
+ * on testbuild, which every push to a working branch replaces
+ * (.github/workflows/testbuild.yml). Until v2.4.0 both were on the
+ * AkaringoP/JavaScripts monorepo's branches of the same names; its build
+ * branch keeps v2.4.1, which points here, so installs from there move over
+ * on their next update.
  */
 const PUBLISH_URL = {
   production: `${RAW_URL}/build/PersonalFavoritePages.user.js`,
@@ -36,7 +40,8 @@ function devVersion(): string {
 //               tests run, with the hook from src/debug.ts
 // @name, @namespace, @match and @run-at match the v1.x header to the letter:
 // Tampermonkey tells scripts apart by name and namespace. @grant and
-// @connect changed in v2.4 (feature E).
+// @connect changed in v2.4 (feature E); @homepageURL and @supportURL came
+// with the move to this repository (v2.4.1).
 export default defineConfig(({mode}) => {
   const isDev = mode === 'development';
   return {
@@ -65,6 +70,8 @@ export default defineConfig(({mode}) => {
           license: 'MIT',
           match: ['*://danbooru.donmai.us/*'],
           icon: 'https://danbooru.donmai.us/favicon.ico',
+          homepageURL: REPO_URL,
+          supportURL: `${REPO_URL}/issues`,
           updateURL: isDev ? PUBLISH_URL.development : PUBLISH_URL.production,
           downloadURL: isDev ? PUBLISH_URL.development : PUBLISH_URL.production,
           'run-at': 'document-start',
