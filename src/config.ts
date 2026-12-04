@@ -470,8 +470,8 @@ export const TAG_CACHE_MAX = 2000;
 
 /** The README, the Help window's "More" (Resolved 58). */
 export const README_URL =
-  'https://github.com/AkaringoP/JavaScripts/blob/main/' +
-  'PersonalFavoritePages/README.md';
+  'https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/blob/main/' +
+  'README.md';
 
 // Export files (PLAN D10).
 export const EXPORT_SCHEMA_VERSION = 1;

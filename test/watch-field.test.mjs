@@ -372,7 +372,7 @@ test('Add ignores the switch in the file', async () => {
  * path. A browser that never updated still runs it.
  */
 const OLD_RELEASE = readFileSync(
-    new URL('../PersonalFavoritePages.user.js', import.meta.url), 'utf8');
+    new URL('./fixtures/v1.1.1.user.js', import.meta.url), 'utf8');
 
 /**
  * The list page, drawn, of this bundle or of `source`.

@@ -2,7 +2,13 @@
 
 All notable changes to **Danbooru Personal Favorite Pages** are documented in this file, every release included. The README's Changelog lists the major and minor versions only.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
+
+## [2.4.1] - 2026-12-04
+
+### Changed
+- **The script moved to its own repository**, [AkaringoP/Danbooru-Personal-Favorite-Pages](https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages), with its history. Updates now come from there; an install from AkaringoP/JavaScripts moves over by itself with this update. Nothing else changes: the list, the settings and sync stay as they are.
+- The header names the repository (`@homepageURL`) and where to report problems (`@supportURL`). The **More** link in Help and the message after a refused GitHub request point to the new repository.
 
 ## [2.4.0] - 2026-12-04
 
@@ -158,6 +164,8 @@ Follows Danbooru as danbooru.donmai.us ran it on 2026-12-03 (danbooru/danbooru `
 - Forum topics saved at their latest page and reports at their latest date; aliased wiki pages followed.
 - Help, and the keyboard shortcuts listed on Danbooru's shortcuts page.
 
+[2.4.1]: https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/pull/1
+[2.4.0]: https://github.com/AkaringoP/JavaScripts/pull/18
 [2.3.0]: https://github.com/AkaringoP/JavaScripts/pull/15
 [2.2.0]: https://github.com/AkaringoP/JavaScripts/pull/14
 [2.1.1]: https://github.com/AkaringoP/JavaScripts/pull/13

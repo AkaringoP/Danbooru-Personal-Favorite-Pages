@@ -1,0 +1,29 @@
+# OS junk files
+*.DS_Store
+Thumbs.db
+Desktop.ini
+
+# IDE config
+.vscode/
+.idea/
+
+# Node and build output
+node_modules/
+dist/
+npm-debug.log
+
+# The test build of the bundle (vite build --mode test)
+test/.out/
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+
+# Claude (tool config; CLAUDE.md is tracked)
+.claude/
+
+# Design log and task tracking of AI-assisted work sessions (local only)
+PLAN.md
+TASK.md
+TASK-*.md
