@@ -54,6 +54,7 @@ Written against Danbooru's code at danbooru/danbooru `03c4210` (2026-12-03; the 
 - Keys reach the topmost window when windows are stacked, and the focus comes back where it was.
 - The phone's list keeps its row stripes, and the daily checks are saved after each batch.
 
+## [2.3.0] - 2026-12-03
 
 Written against Danbooru's code at danbooru/danbooru `03c4210` (2026-12-02; the forum's read state at `bbd9f40`) and tested against the answers danbooru.donmai.us gave on 2026-12-03 without an account. The forum's read state was checked there logged in.
 
