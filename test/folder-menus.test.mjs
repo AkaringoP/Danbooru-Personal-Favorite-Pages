@@ -321,6 +321,34 @@ test('a folder\'s ✕ asks with how many pages go with it, removes them ' +
       'Remove the empty folder "Empty"?');
 });
 
+test('a page removed while the window is open: the move says so',
+    async () => {
+      const pfp = await openList(SAMPLE);
+      await openPicker(pfp, 'Loose A');
+      const id = (await storedRecords(pfp))
+          .find((r) => r.title === 'Loose A').id;
+      await pfp.probe('deletePages')(1, [id]);
+      pick(pfp, 'Art');
+      primary(pfp).click();
+      await waitFor(() => toast(pfp) === 'The page was removed meanwhile.');
+      await waitFor(() => !labels(pfp).includes('Loose A'));
+    });
+
+test('Undo of a folder\'s removal puts the folder back when its pages ' +
+    'changed since, and says so', async () => {
+  const pfp = await openList(SAMPLE);
+  rowOf(pfp, '[Art]').querySelector('.pfp-remove').click();
+  await waitFor(() => toast(pfp) ===
+    'Removed the folder Art and 2 saved pages.Undo');
+  // Saved again meanwhile: no longer as the removal left them.
+  for (const url of ['/artists/1', '/forum_topics/9']) {
+    await pfp.probe('savePage')(1, {url: `${SITE}${url}`, title: url});
+  }
+  undo(pfp).click();
+  await waitFor(() => toast(pfp) === 'Put back the folder Art. Its 2 ' +
+    'saved pages changed since it was removed.');
+});
+
 test('a folder\'s ✕ answered no removes nothing', async () => {
   const pfp = await openList(SAMPLE, {confirm: false});
   rowOf(pfp, '[Art]').querySelector('.pfp-remove').click();

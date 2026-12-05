@@ -9,7 +9,7 @@ import {
   IMPORT_REASONS,
   LOG_PREFIX,
 } from '../../config';
-import type {FolderRecord} from '../../model/folder';
+import {type FolderRecord, isActiveFolder} from '../../model/folder';
 import {isActive, PageRecord} from '../../model/record';
 import {toSitePath} from '../../model/url';
 import type {User} from '../../model/user';
@@ -580,18 +580,28 @@ export function openImportDialog(user: User, file: File | null = null) {
     const limit = ENTRY_LIMIT.toLocaleString('en');
     const room = Math.max(0, ENTRY_LIMIT - local.filter(isActive).length);
     const folderTotal = folders ? foldersAfter(folders) : 0;
-    const foldersOver = folderTotal > FOLDER_LIMIT;
+    // An Add makes the folder it goes into when there is none (F-14).
+    const addFolderOver =
+      parsed.mode === 'add' &&
+      counts.added > 0 &&
+      !heldImportFolder(localFolders) &&
+      localFolders.filter(isActiveFolder).length >= FOLDER_LIMIT;
+    const foldersOver = folderTotal > FOLDER_LIMIT || addFolderOver;
     limitLine.textContent = over
       ? parsed.mode === 'sync'
         ? `This would make ${total.toLocaleString('en')} pages, over the ` +
           `limit of ${limit}. Remove some pages first.`
         : `Only ${countOf(room, 'more page')} fit (the limit is ${limit}). ` +
           'Untick some to go on.'
-      : foldersOver
-        ? `This would make ${folderTotal.toLocaleString('en')} folders, ` +
-          `over the limit of ${FOLDER_LIMIT.toLocaleString('en')}. Remove ` +
-          'some folders first.'
-        : '';
+      : addFolderOver
+        ? `The pages go into a new folder, ${IMPORT_FOLDER_NAME}, but ` +
+          `you have ${FOLDER_LIMIT.toLocaleString('en')} folders, the ` +
+          'limit. Remove a folder first.'
+        : foldersOver
+          ? `This would make ${folderTotal.toLocaleString('en')} folders, ` +
+            `over the limit of ${FOLDER_LIMIT.toLocaleString('en')}. Remove ` +
+            'some folders first.'
+          : '';
     limitLine.hidden = !over && !foldersOver;
     applyButton.disabled = busy || changes === 0 || over || foldersOver;
   }
@@ -601,11 +611,6 @@ export function openImportDialog(user: User, file: File | null = null) {
     busy = true;
     update();
     try {
-      // The folder the preview named, for the toast.
-      const into =
-        parsed.mode === 'sync'
-          ? undefined
-          : (heldImportFolder(localFolders)?.name ?? IMPORT_FOLDER_NAME);
       const counts = await applyImport(user, parsed, {
         includeMemos: memoBox.checked,
         skip,
@@ -614,11 +619,11 @@ export function openImportDialog(user: User, file: File | null = null) {
       close!();
       const {folders = 0} = counts;
       showToast(
-        into === undefined
+        parsed.mode === 'sync'
           ? `Imported: ${counts.added} new, ${counts.updated} updated, ` +
               `${counts.removed} removed` +
               (folders ? `, ${countOf(folders, 'folder')} changed.` : '.')
-          : `Added ${countOf(counts.added, 'saved page')} to ${into}.`,
+          : await addedText(counts.added),
         {long: true},
       );
       notifyPagesChanged();
@@ -628,6 +633,19 @@ export function openImportDialog(user: User, file: File | null = null) {
       busy = false;
       update();
     }
+  }
+
+  /**
+   * @param added How many pages an Add put in.
+   * @return What the toast says: where they went, the folder read again
+   *     as Apply left it (another tab may have changed it since the
+   *     preview).
+   */
+  async function addedText(added: number): Promise<string> {
+    if (!added) return 'Nothing added: the pages are saved already.';
+    const folders = await listAllFolders(user.id).catch(() => localFolders);
+    const into = heldImportFolder(folders)?.name ?? IMPORT_FOLDER_NAME;
+    return `Added ${countOf(added, 'saved page')} to ${into}.`;
   }
 
   const close = openModal({

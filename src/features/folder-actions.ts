@@ -285,6 +285,16 @@ async function noteRecent(userId: UserId, move: PageMove): Promise<void> {
 function showMoved(userId: UserId, move: PageMove, asked: number): void {
   const where = move.folder ? move.folder.name : null;
   const moved = move.pages.length;
+  if (!moved && move.found === 0) {
+    // Removed meanwhile (another tab, a sync): the list catches up.
+    showToast(
+      asked === 1
+        ? 'The page was removed meanwhile.'
+        : 'The pages were removed meanwhile.',
+    );
+    notifyPagesChanged();
+    return;
+  }
   if (!moved) {
     const already = asked === 1 ? 'It is' : 'They are';
     showToast(
@@ -458,6 +468,8 @@ export async function removeFolderAsked(
   } catch (err) {
     console.error(LOG_PREFIX, err);
     showToast(describeError(err), {error: true});
+    notifyPagesChanged();
+    return false;
   }
   notifyPagesChanged();
   return true;
@@ -483,9 +495,12 @@ async function undoRemovalShown(
     const rest = back < all ? ' The others changed since.' : '';
     if (folder && folder.id === removal.folder.id) {
       showToast(
-        all
-          ? `Put back the folder ${name} and ${some}.${rest}`
-          : `Put back the folder ${name}.`,
+        !all
+          ? `Put back the folder ${name}.`
+          : back
+            ? `Put back the folder ${name} and ${some}.${rest}`
+            : `Put back the folder ${name}. Its ` +
+              `${countOf(all, 'saved page')} changed since it was removed.`,
         {long: rest !== ''},
       );
     } else if (folder && back) {

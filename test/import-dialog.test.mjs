@@ -415,6 +415,37 @@ test('an Add that adds nothing makes no folder', async () => {
   assert.deepEqual(plain(await pfp.probe('listAllFolders')(1)), []);
 });
 
+test('an Add that needs a new folder at the 1,000 folders cannot be ' +
+    'applied', async () => {
+  const pfp = await openImport();
+  const folders = Array.from({length: 1000}, (_, i) => ({
+    id: `folder-many-${i}`, name: `Many ${i}`, sortOrder: i, pinned: false,
+    createdAt: BASE_TIME, updatedAt: BASE_TIME, deletedAt: null}));
+  const user = {id: 1, name: 'tester'};
+  await pfp.probe('applyImport')(user, pfp.probe('parseImport')(
+      exportText([], {folders}), user, Date.now()),
+  {includeMemos: true, skip: new Set()});
+  // The window read the folders as it opened: open it again.
+  pfp.$$('#pfp-dialog button').find((each) => each.textContent ===
+    'Cancel').click();
+  await waitFor(() => pfp.$('#pfp-dialog') === null);
+  pfp.$$('.pfp-subnav-action')
+      .find((each) => each.textContent === 'Import').click();
+  await waitFor(() => pfp.$('#pfp-dialog') !== null);
+  const text = exportText([{url: '/posts?tags=dog', title: 'Dogs'}],
+      {user_id: 2, user_name: 'noa'});
+  await paste(pfp, text, previewed(pfp));
+  assert.match(preview(pfp), /The pages go into a new folder, Imported, but you have 1,000 folders, the limit\./);
+  assert.equal(apply(pfp).disabled, true);
+  // Applied all the same, nothing is written.
+  const error = await pfp.probe('applyImport')(user,
+      pfp.probe('parseImport')(text, user),
+      {includeMemos: true, skip: new Set()}).then(() => null,
+      (err) => err.message);
+  assert.equal(error, 'folders full');
+  assert.equal((await storedRecords(pfp)).length, SAVED.length);
+});
+
 test('a long Add preview draws its ticks 200 at a time', async () => {
   // Final review R40: 10,000 ticks at once took 0.8 s, 4 s on a phone.
   const pfp = await openImport();

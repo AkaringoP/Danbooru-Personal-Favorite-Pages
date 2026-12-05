@@ -188,6 +188,11 @@ export interface PageMove {
   folder: ActiveFolder | null;
   /** The folder is one this move made (F-16: Undo takes it away too). */
   made: boolean;
+  /**
+   * How many of the pages asked for are the account's and not removed:
+   * fewer when some were removed meanwhile (another tab, a sync).
+   */
+  found: number;
 }
 
 /** Where pages go: a live folder's id, null for none, or a folder by name. */
@@ -242,15 +247,18 @@ export function movePages(
       const records: Array<PageRecord | undefined> = await Promise.all(
         [...new Set(ids)].map(id => requestToPromise(store.get(id))),
       );
-      const moving = records.filter(
+      const live = records.filter(
         (record): record is PageRecord =>
-          record !== undefined &&
-          record.userId === userId &&
-          isActive(record) &&
-          resolveFolder(all, record.folderId) !== to,
+          record !== undefined && record.userId === userId && isActive(record),
+      );
+      const found = live.length;
+      const moving = live.filter(
+        record => resolveFolder(all, record.folderId) !== to,
       );
       const made = named && !folder;
-      if (!moving.length) return {pages: [], at: now, folder, made: false};
+      if (!moving.length) {
+        return {pages: [], at: now, folder, made: false, found};
+      }
       if (made) {
         folder = await folderNamed(store, folders, userId, name, now);
       }
@@ -273,7 +281,7 @@ export function movePages(
           ),
         ),
       );
-      return {pages: moving, at: now, folder, made};
+      return {pages: moving, at: now, folder, made, found};
     },
   );
 }
