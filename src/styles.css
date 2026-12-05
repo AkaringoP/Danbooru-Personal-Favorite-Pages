@@ -2063,6 +2063,14 @@ body {
   font: inherit;
 }
 
+/* The ▾ by the select-all box, where folders and pages share the rows
+   on view: All, Pages only, Folders only, None (user request,
+   2026-12-05). */
+.pfp-page .pfp-select-kind {
+  width: 1.75em;
+  height: 1.75em;
+}
+
 /* A phone's line has room for three, by short names (F-15). */
 .pfp-page .pfp-text-narrow {
   display: none;

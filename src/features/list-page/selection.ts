@@ -24,6 +24,9 @@ import {createSlide} from './slide';
 import {folderOfPage, isFolderEntry, tableRows} from './state';
 import type {ListEntry, ListState} from './state';
 
+/** What the select-all box and its ▾ menu tick. */
+type Kind = 'all' | 'pages' | 'folders';
+
 /** The list's selection: its two lines, the row ticks and their sync. */
 export interface Selection {
   /** The select-all line: box, count, bulk actions. */
@@ -79,6 +82,10 @@ export function createSelection(
   // without the line above the table saying so.
   let allMatching = false;
   let offerAll = false;
+  // What the box or its ▾ menu ticked (user request, 2026-12-05, as
+  // Gmail's menu by its box): every row, the pages only or the folders
+  // only; "Select all N" then takes every match of that kind.
+  let kind: Kind = 'all';
   /** Ids of every row the filter matches, folders' too. */
   let matchIds: string[] = [];
   // Shift+click (F-18, as Gmail): the rows from the last tick pressed to
@@ -104,17 +111,47 @@ export function createSelection(
     className: 'pfp-select-all',
     'aria-label': 'Select all',
     onchange: () => {
-      allMatching = false;
       if (selectAll.checked) {
-        for (const row of tableRows(state)) selected.add(row.dataset.id!);
-        offerAll = matchIds.length > tableRows(state).length;
+        selectKind('all');
       } else {
-        selected.clear();
-        offerAll = false;
+        clear();
       }
-      updateSelection();
     },
   });
+  // Beside the box where folders and pages share the rows on view: the
+  // box ticks every row, the menu picks one kind (user request,
+  // 2026-12-05).
+  const kindMenu = createRowMenu();
+  const kindButton = makeElement(
+    'button',
+    {
+      type: 'button',
+      className: 'pfp-icon-button pfp-select-kind',
+      title: 'Select all, pages only or folders only',
+      'aria-label': 'Select…',
+      'aria-haspopup': 'menu',
+      'aria-expanded': 'false',
+      hidden: true,
+      onclick: (event: Event) =>
+        kindMenu.toggle(event.currentTarget as HTMLElement, () => {
+          const item = (label: string, enabled: boolean, run: () => void) => ({
+            label,
+            enabled,
+            run: () => {
+              kindMenu.close({restoreFocus: true});
+              run();
+            },
+          });
+          return [
+            item('All', true, () => selectKind('all')),
+            item('Pages only', true, () => selectKind('pages')),
+            item('Folders only', true, () => selectKind('folders')),
+            item('None', selected.size > 0, clear),
+          ];
+        }),
+    },
+    [makeIcon('chevron')],
+  );
   // Desktop: "6 saved pages", then "2 saved pages selected". Phone
   // (Resolved 50):
   // "Select all" by the box and the count at the line's end, "2 / 6"
@@ -133,6 +170,13 @@ export function createSelection(
     makeElement('span', {className: 'pfp-text-narrow', text: narrow}),
   ];
   const moreMenu = createRowMenu();
+  /** Unticks every row. */
+  function clear() {
+    selected.clear();
+    allMatching = false;
+    offerAll = false;
+    updateSelection();
+  }
   // With a folder ticked the pages cannot go into a folder (F-3); Export
   // and Remove take the folders' pages, Clear clears (user request,
   // 2026-12-05).
@@ -146,12 +190,6 @@ export function createSelection(
     },
     named('Move to folder…', 'Move…'),
   );
-  const clear = () => {
-    selected.clear();
-    allMatching = false;
-    offerAll = false;
-    updateSelection();
-  };
   const bulkActions = makeElement('span', {className: 'pfp-bulk-actions'}, [
     moveButton,
     makeElement('button', {
@@ -216,7 +254,7 @@ export function createSelection(
     className: 'pfp-link-button',
     onclick: () => {
       selected.clear();
-      for (const id of matchIds) selected.add(id);
+      for (const id of ofKind(matchIds, kind)) selected.add(id);
       allMatching = true;
       offerAll = false;
       updateSelection();
@@ -236,6 +274,7 @@ export function createSelection(
   const summary = makeElement('div', {className: 'pfp-summary'}, [
     makeElement('span', {className: 'pfp-select-all-line'}, [
       makeSelectBox(selectAll),
+      kindButton,
       makeElement('span', {
         className: 'pfp-select-all-text',
         text: 'Select all',
@@ -269,10 +308,11 @@ export function createSelection(
     ]);
     if (key !== viewKey) anchorId = null;
     viewKey = key;
+    const kindMatches = ofKind(matchIds, kind);
     if (
       allMatching &&
-      (selected.size !== matchIds.length ||
-        !matchIds.every(id => selected.has(id)))
+      (selected.size !== kindMatches.length ||
+        !kindMatches.every(id => selected.has(id)))
     ) {
       allMatching = false;
     }
@@ -384,6 +424,9 @@ export function createSelection(
     selectAll.disabled = rows.length === 0;
     selectAll.checked = onPage > 0 && onPage === rows.length;
     selectAll.indeterminate = onPage > 0 && onPage < rows.length;
+    const onView = split(rows.map(row => row.dataset.id!));
+    kindButton.hidden = !onView.folders.length || !onView.pages.length;
+    if (kindButton.hidden) kindMenu.close();
     countWide.textContent = !count
       ? countText
       : `${allMatching ? 'All ' : ''}${entriesText(
@@ -394,7 +437,10 @@ export function createSelection(
     countNarrow.textContent = !count
       ? countText
       : `${count.toLocaleString('en')} / ` +
-        (allMatching ? matchIds.length : rows.length).toLocaleString('en');
+        (allMatching
+          ? ofKind(matchIds, kind).length
+          : rows.length
+        ).toLocaleString('en');
     bulkActions.hidden = count === 0;
     if (count === 0) moreMenu.close();
     summary.classList.toggle('pfp-has-selection', count > 0);
@@ -402,13 +448,19 @@ export function createSelection(
     state.content.classList.toggle('pfp-selecting', count > 0);
     // The line that offers, then confirms, every match (Resolved 54).
     const what = state.query.trim() ? 'matching saved page' : 'saved page';
-    const matched = split(matchIds);
+    const kindRows = ofKind(
+      rows.map(row => row.dataset.id!),
+      kind,
+    );
+    const kindMatches = ofKind(matchIds, kind);
+    const matched = split(kindMatches);
     const offering =
       !allMatching &&
       offerAll &&
-      rows.length > 0 &&
-      onPage === rows.length &&
-      matchIds.length > rows.length;
+      kindRows.length > 0 &&
+      onPage === kindRows.length &&
+      kindRows.every(id => selected.has(id)) &&
+      kindMatches.length > kindRows.length;
     selectBanner.hidden = !allMatching && !offering;
     selectEveryMatch.hidden = !offering;
     if (allMatching) {
@@ -418,7 +470,13 @@ export function createSelection(
           'selected, on every list page.';
     } else if (offering) {
       bannerText.textContent =
-        `All ${rows.length} on this list page are ` + 'selected.';
+        kind === 'all'
+          ? `All ${rows.length} on this list page are selected.`
+          : `All ${entriesText(
+              kind === 'folders' ? kindRows.length : 0,
+              kind === 'pages' ? kindRows.length : 0,
+              'saved page',
+            )} on this list page are selected.`;
       // prettier-ignore
       selectEveryMatch.textContent = `Select all ${entriesText(
           matched.folders.length,
@@ -432,6 +490,35 @@ export function createSelection(
     selected.clear();
     allMatching = false;
     offerAll = false;
+  }
+
+  /**
+   * Ticks the rows on view of one kind, and only them; offers "Select all
+   * N" for that kind when more match.
+   * @param picked
+   */
+  function selectKind(picked: Kind) {
+    kind = picked;
+    allMatching = false;
+    selected.clear();
+    const onView = ofKind(
+      tableRows(state).map(row => row.dataset.id!),
+      picked,
+    );
+    for (const id of onView) selected.add(id);
+    offerAll = ofKind(matchIds, picked).length > onView.length;
+    updateSelection();
+  }
+
+  /**
+   * @param ids
+   * @param picked
+   * @return Those of the kind, in their order.
+   */
+  function ofKind(ids: readonly string[], picked: Kind): string[] {
+    if (picked === 'all') return [...ids];
+    const {folders, pages} = split(ids);
+    return picked === 'pages' ? pages : folders.map(folder => folder.id);
   }
 
   /** @return The selected entries' ids, in the list's order as shown. */
@@ -619,7 +706,10 @@ export function createSelection(
     setMatches,
     makeTick,
     isSliding: () => slide.isSliding(),
-    closeMenu: () => moreMenu.close(),
+    closeMenu: () => {
+      moreMenu.close();
+      kindMenu.close();
+    },
     sync: updateSelection,
     carried: id =>
       selected.has(id) && selected.size > 1 && !split(selected).folders.length

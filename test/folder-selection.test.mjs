@@ -235,6 +235,82 @@ test('a folder has a tick: with one ticked Move to folder… is off, and ' +
   assert.deepEqual(labels(pfp), ['Artist one', 'Topic nine']);
 });
 
+/** Picks an item of the ▾ menu by the select-all box. */
+function pickKind(pfp, label) {
+  pfp.$('.pfp-select-kind').click();
+  [...pfp.$$('.pfp-menu .pfp-menu-item')]
+      .find((item) => item.textContent === label).click();
+}
+
+test('the ▾ by the select-all box picks all, pages only, folders only or ' +
+    'none, where folders and pages share the rows (user request, ' +
+    '2026-12-05)', async () => {
+  const pfp = await openList(SAMPLE);
+  const kind = pfp.$('.pfp-select-kind');
+  assert.equal(kind.hidden, false);
+  kind.click();
+  assert.deepEqual(pfp.$$('.pfp-menu .pfp-menu-item').map((item) =>
+    item.textContent + (item.disabled ? ' (off)' : '')),
+  ['All', 'Pages only', 'Folders only', 'None (off)']);
+  kind.click();
+  assert.equal(pfp.$('.pfp-menu'), null, 'a second press closes it');
+
+  pickKind(pfp, 'Pages only');
+  assert.deepEqual(ticked(pfp), ['Loose A', 'Loose B', 'Loose C']);
+  assert.equal(countLine(pfp), '3 saved pages selected');
+  assert.equal(pfp.$('.pfp-move-selected').disabled, false);
+  assert.equal(pfp.$('.pfp-select-all').indeterminate, true);
+  // The box from there ticks every row, then none.
+  pfp.$('.pfp-select-all').click();
+  assert.equal(countLine(pfp), '2 folders and 3 saved pages selected');
+  pfp.$('.pfp-select-all').click();
+  assert.deepEqual(ticked(pfp), []);
+
+  // Folders only takes the place of what was ticked.
+  clickTick(pfp, 'Loose B');
+  pickKind(pfp, 'Folders only');
+  assert.deepEqual(ticked(pfp), ['[Art]', '[Tag gardening]']);
+  pickKind(pfp, 'All');
+  assert.equal(ticked(pfp).length, 5);
+  pickKind(pfp, 'None');
+  assert.deepEqual(ticked(pfp), []);
+  assert.equal(pfp.$('.pfp-bulk-actions').hidden, true);
+
+  // In a folder, only pages: no ▾.
+  rowOf(pfp, '[Art]').querySelector('.pfp-folder-link').click();
+  await waitFor(() => labels(pfp).length === 2);
+  assert.equal(pfp.$('.pfp-select-kind').hidden, true);
+});
+
+test('with no folder the ▾ is not there', async () => {
+  const pfp = await openList({pages: SAMPLE.pages.filter((page) =>
+    !page.folderId)});
+  assert.equal(pfp.$('.pfp-select-kind').hidden, true);
+});
+
+test('"Select all N" after Pages only takes every page that matches, and ' +
+    'no folder', async () => {
+  const pages = Array.from({length: 25}, (unused, i) => ({
+    url: `/posts?tags=t${i}`, title: `Page ${String(i).padStart(2, '0')}`,
+    sortOrder: (i + 2) * 1000,
+  }));
+  const pfp = await openList({pages, folders: [{id: 'f-art', name: 'Art',
+    sortOrder: 1000}]});
+  pickKind(pfp, 'Pages only');
+  assert.equal(pfp.$('.pfp-select-banner').hidden, false);
+  assert.equal(pfp.$('.pfp-select-banner').textContent,
+      'All 19 saved pages on this list page are selected. ' +
+      'Select all 25 saved pages');
+  pfp.$('.pfp-select-banner .pfp-link-button').click();
+  assert.equal(countLine(pfp), 'All 25 saved pages selected');
+  assert.equal(pfp.$('.pfp-count-narrow').textContent, '25 / 25');
+  assert.equal(pfp.$('.pfp-move-selected').disabled, false);
+  pfp.$('.pfp-move-selected').click();
+  await waitFor(() => dialog(pfp));
+  assert.equal(dialog(pfp).querySelector('.pfp-move-what').textContent,
+      '25 saved pages');
+});
+
 test('Export selected… takes a folder\'s pages, in its order, where it ' +
     'stands, never the folder', async () => {
   const pfp = await openList(SAMPLE);
