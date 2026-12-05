@@ -86,6 +86,7 @@ export async function openSaveDialog({
   memo = '',
   editable = false,
   folderId = null,
+  focus = 'title',
 }: {
   url?: SanitizedUrl | '';
   title?: string;
@@ -96,6 +97,11 @@ export async function openSaveDialog({
    * folder; final review FR7); an edit keeps the page's own.
    */
   folderId?: string | null;
+  /**
+   * The field the focus starts in: the memo for the memo band's Edit,
+   * at its end (user request, 2026-12-05).
+   */
+  focus?: 'title' | 'memo';
 } = {}): Promise<void> {
   const user = getCurrentUser();
   if (!user || saveDialogPending || isOverlayOpen()) return;
@@ -115,6 +121,7 @@ export async function openSaveDialog({
         editable,
         folders,
         folderId,
+        focus,
       });
     }
   } catch (err) {
@@ -181,6 +188,7 @@ function renderSaveDialog(
     editable,
     folders,
     folderId,
+    focus,
   }: {
     url: SanitizedUrl | '';
     title: string;
@@ -191,6 +199,7 @@ function renderSaveDialog(
     folders: FolderRecord[];
     /** Where a new page starts (null for no folder). */
     folderId: string | null;
+    focus: 'title' | 'memo';
   },
 ): void {
   ensureStyles();
@@ -922,6 +931,13 @@ function renderSaveDialog(
   showOverlay(overlay);
   stopFitting = fitToVisualViewport(overlay);
   stopKeys = holdKeys(overlay, () => void closeAsked());
-  titleInput.focus();
-  titleInput.select();
+  if (focus === 'memo') {
+    const end = memoInput.value.length;
+    memoInput.focus();
+    memoInput.setSelectionRange(end, end);
+    memoInput.scrollTop = memoInput.scrollHeight;
+  } else {
+    titleInput.focus();
+    titleInput.select();
+  }
 }

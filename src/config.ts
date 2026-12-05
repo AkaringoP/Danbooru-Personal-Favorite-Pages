@@ -758,3 +758,6 @@ export const SYNC_HINT_KEY = 'syncHintDismissed';
 export const RECENT_FOLDERS_KEY = 'recentFolders';
 /** How many recent folders a browser keeps for an account. */
 export const RECENT_FOLDERS_MAX = 10;
+
+/** How long a Copy button says "Copied" (the memo panel, the memo band). */
+export const COPIED_MS = 1500;

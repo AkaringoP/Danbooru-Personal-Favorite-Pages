@@ -1519,6 +1519,40 @@ body {
   flex: none;
 }
 
+/* The ▾ that says there is more (user request, 2026-12-05): at the end
+   of the shut line, turned up once open. A memo that fits has none, and
+   its band is no button: it reads as text, not greyed as Danbooru's
+   disabled buttons are. */
+.pfp-memo-band-more {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.pfp-memo-band .pfp-memo-band-more .pfp-icon {
+  transition: transform 140ms ease-out;
+}
+
+.pfp-memo-band-open .pfp-memo-band-more .pfp-icon {
+  transform: rotate(180deg);
+}
+
+.pfp-memo-band .pfp-memo-band-toggle:disabled {
+  opacity: 1;
+  color: var(--text-color);
+  cursor: auto;
+}
+
+.pfp-memo-band .pfp-memo-band-toggle:disabled .pfp-memo-band-more {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pfp-memo-band .pfp-memo-band-more .pfp-icon {
+    transition: none;
+  }
+}
+
 /* The alias band (B.6): the memo band's look, a sentence and its
    answers; on a narrow screen the answers go under the sentence. */
 .pfp-alias-band {

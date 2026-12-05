@@ -1,13 +1,16 @@
 // Memo band (A1) (phase 2, T2.4 #11).
 // A saved page shows its memo in a band at the top of Danbooru's content,
 // so "why did I save this?" is answered where it is asked. One line until
-// it is clicked; Hide puts it away until the page is left; Help turns it
-// off for good. The memo may come from another user's file: text only,
-// links left as text.
-import {ALIAS_BAND_ID, LOG_PREFIX, MEMO_BAND_ID} from '../config';
+// it is clicked, when there is more (▾); Copy puts it on the clipboard;
+// Edit opens the save dialog at the memo; Hide puts it away until the
+// page is left; Settings turns it off for good (user requests,
+// 2026-12-05, for Copy, ▾, Edit's focus and Hide's words). The memo may
+// come from another user's file: text only, links left as text.
+import {ALIAS_BAND_ID, COPIED_MS, LOG_PREFIX, MEMO_BAND_ID} from '../config';
 import {app} from '../registry';
 import {makeElement} from '../ui/dom';
 import {makeIcon} from '../ui/icons';
+import {showToast} from '../ui/toast';
 import {saveCurrentPage} from './hotkeys';
 
 /** The band and how to put a memo in it. */
@@ -30,6 +33,12 @@ function createMemoBand(): MemoBand {
   let memo = '';
   let expanded = false;
   const text = makeElement('span', {className: 'pfp-memo-band-text'});
+  // Shown, and the band pressable, only when there is more to show.
+  const more = makeElement('span', {
+    className: 'pfp-memo-band-more',
+    'aria-hidden': 'true',
+  });
+  more.append(makeIcon('chevron'));
   const toggle = makeElement(
     'button',
     {
@@ -40,7 +49,7 @@ function createMemoBand(): MemoBand {
         draw();
       },
     },
-    [makeIcon('bookmark'), text],
+    [makeIcon('bookmark'), text, more],
   );
   const action = (label: string, name: string, onclick: () => void) =>
     makeElement('button', {
@@ -51,6 +60,25 @@ function createMemoBand(): MemoBand {
       text: label,
       onclick,
     });
+  const copy = action('Copy', 'Copy memo', async () => {
+    try {
+      await navigator.clipboard.writeText(memo);
+      copy.textContent = 'Copied';
+      setTimeout(() => (copy.textContent = 'Copy'), COPIED_MS);
+    } catch (err) {
+      console.warn(LOG_PREFIX, err);
+      showToast(`Could not copy: ${(err as Error).message || err}`, {
+        error: true,
+      });
+    }
+  });
+  copy.setAttribute('aria-live', 'polite');
+  const hide = action('Hide', 'Hide memo', () => {
+    memoBandHidden = true;
+    element.remove();
+    showToast('Hidden on this page. Settings can turn the memo band off.');
+  });
+  hide.title = 'Hide until you leave this page';
   const element = makeElement(
     'div',
     {
@@ -61,13 +89,16 @@ function createMemoBand(): MemoBand {
     },
     [
       toggle,
-      action('Edit', 'Edit memo', () => saveCurrentPage()),
-      action('Hide', 'Hide memo', () => {
-        memoBandHidden = true;
-        element.remove();
-      }),
+      copy,
+      action('Edit', 'Edit memo', () => saveCurrentPage('memo')),
+      hide,
     ],
   );
+  // The band's width changes with the window, and with it whether the
+  // first line fits.
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => fit()).observe(toggle);
+  }
 
   /** Shut, the first line, with an ellipsis when more lines follow. */
   function draw(): void {
@@ -78,10 +109,28 @@ function createMemoBand(): MemoBand {
         ? `${lines[0]} …`
         : lines[0];
     element.classList.toggle('pfp-memo-band-open', expanded);
-    toggle.setAttribute('aria-expanded', String(expanded));
-    toggle.title = expanded
-      ? 'Show the first line only'
-      : 'Show the whole memo';
+    fit();
+  }
+
+  /**
+   * Whether there is more than the shut band shows: another line, or a
+   * first line cut short. When there is not, the band is no button at
+   * all: no ▾, no pointer, no stop for Tab, nothing a press would change
+   * (its text still reads, as a disabled button's does).
+   */
+  function fit(): void {
+    const fits =
+      !expanded && !memo.includes('\n') && text.scrollWidth <= text.clientWidth;
+    toggle.disabled = fits;
+    if (fits) {
+      toggle.removeAttribute('aria-expanded');
+      toggle.removeAttribute('title');
+    } else {
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.title = expanded
+        ? 'Show the first line only'
+        : 'Show the whole memo';
+    }
   }
 
   return {

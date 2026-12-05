@@ -70,6 +70,43 @@ test('a one-line memo shows as it is', async () => {
   const pfp = await openPage([{url: '/posts?tags=touhou', memo: 'One line'}]);
   await waitFor(() => band(pfp));
   assert.equal(bandText(pfp), 'One line');
+  // Nothing more to show (jsdom lays out nothing, so the line fits): the
+  // band is no button, and has no ▾ (user request, 2026-12-05).
+  assert.equal(toggle(pfp).disabled, true);
+  assert.equal(toggle(pfp).hasAttribute('aria-expanded'), false);
+  assert.equal(toggle(pfp).hasAttribute('title'), false);
+});
+
+test('with more to show the band has a ▾ and opens', async () => {
+  const pfp = await openPage([{url: '/posts?tags=touhou', memo: MEMO}]);
+  await waitFor(() => band(pfp));
+  assert.equal(toggle(pfp).disabled, false);
+  assert.ok(toggle(pfp).querySelector('.pfp-memo-band-more .pfp-icon'));
+  assert.equal(toggle(pfp).title, 'Show the whole memo');
+  toggle(pfp).click();
+  assert.equal(toggle(pfp).disabled, false, 'open, it can shut again');
+  assert.equal(toggle(pfp).title, 'Show the first line only');
+});
+
+test('Copy puts the whole memo on the clipboard and says so', async () => {
+  const pfp = await openPage([{url: '/posts?tags=touhou', memo: MEMO}]);
+  await waitFor(() => band(pfp));
+  const copy = action(pfp, 'Copy memo');
+  assert.equal(copy.textContent, 'Copy');
+  copy.click();
+  await waitFor(() => copy.textContent === 'Copied');
+  assert.equal(pfp.clipboard.text, MEMO);
+  await waitFor(() => copy.textContent === 'Copy', 3000);
+});
+
+test('Copy that the browser refuses says why', async () => {
+  const pfp = await openPage([{url: '/posts?tags=touhou', memo: MEMO}],
+      {clipboardFails: true});
+  await waitFor(() => band(pfp));
+  action(pfp, 'Copy memo').click();
+  await waitFor(() => /^Could not copy/.test(
+      pfp.$('#pfp-toast')?.textContent ?? ''));
+  assert.equal(action(pfp, 'Copy memo').textContent, 'Copy');
 });
 
 test('clicking the band opens the whole memo; again shuts it', async () => {
@@ -92,7 +129,12 @@ test('Edit opens the page in the save dialog; an update redraws the band',
       await waitFor(() => pfp.$('#pfp-dialog'));
       assert.equal(pfp.$('#pfp-dialog-heading').textContent,
           'Edit favorite page');
-      assert.equal(pfp.$('textarea[name=memo]').value, MEMO);
+      const memo = pfp.$('textarea[name=memo]');
+      assert.equal(memo.value, MEMO);
+      // At the memo's end, not the title (user request, 2026-12-05).
+      assert.equal(pfp.document.activeElement, memo);
+      assert.equal(memo.selectionStart, MEMO.length);
+      assert.equal(memo.selectionEnd, MEMO.length);
       type(pfp, pfp.$('textarea[name=memo]'), 'Only this now');
       dialogButton(pfp, 'Update').click();
       await waitFor(() => !pfp.$('#pfp-dialog') &&
@@ -121,8 +163,12 @@ test('removing the page takes the band away', async () => {
 test('Hide puts the band away until the next page load', async () => {
   const pfp = await openPage([{url: '/posts?tags=touhou', memo: MEMO}]);
   await waitFor(() => band(pfp));
+  assert.equal(action(pfp, 'Hide memo').title,
+      'Hide until you leave this page');
   action(pfp, 'Hide memo').click();
   assert.equal(band(pfp), null);
+  assert.equal(pfp.$('#pfp-toast').textContent,
+      'Hidden on this page. Settings can turn the memo band off.');
   pfp.probe('notifyPagesChanged')();
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(band(pfp), null, 'a redraw does not bring it back');
