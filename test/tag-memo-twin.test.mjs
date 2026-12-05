@@ -42,9 +42,9 @@ async function openDialog(pfp) {
   await waitFor(() => pfp.$('#pfp-dialog') !== null);
 }
 
-// The twin's note; the Folder field's own note comes before it.
+// The twin's note; the Folder field's own notes come before it.
 const note = (pfp) => pfp.$$('.pfp-field-note')
-    .find((p) => !p.classList.contains('pfp-folder-note'));
+    .find((p) => !p.matches('.pfp-folder-note, .pfp-pin-note'));
 const primary = (pfp) => pfp.$('#pfp-dialog button[type=submit]');
 const active = async (pfp) =>
   (await storedRecords(pfp)).filter((r) => r.deletedAt === null);

@@ -636,6 +636,10 @@ export const LONG_PRESS_MS = 1200;
 // DOUBLE_CLICK_MS but within the system's (500 ms by default on Windows),
 // which landed on the dialog the first click opened (final review R21).
 export const BACKDROP_GRACE_MS = 500;
+// How far from the first the second press of a double click or tap may
+// land and still count as its second half (the panel's folder changes,
+// final review FR6); a press farther off is another press.
+export const DOUBLE_PRESS_SLOP_PX = 24;
 export const QUICK_SAVED_MS = 600;
 export const TOAST_ID = 'pfp-toast';
 // The least a toast stays: a notice, an error or a long notice. A longer

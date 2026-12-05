@@ -927,6 +927,18 @@ body {
   text-transform: uppercase;
 }
 
+/* Typed in a folder that holds none of it: what the other folders hold
+   (final review FR11), under a muted heading, with nothing after it. */
+.pfp-option-group.pfp-option-group-others {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.pfp-option-group-others .pfp-option-group-label {
+  color: var(--pfp-muted-text-color);
+}
+
 /* Title and chip share a row: the title ellipsizes, the chip never
    shrinks or wraps. */
 .pfp-option-head {
@@ -999,6 +1011,14 @@ body {
 .pfp-popover .pfp-option-folder .pfp-option-title {
   color: var(--link-color);
   font-weight: bold;
+}
+
+/* Picked or pressed, on the hover tint, the link colour reads 3.3:1: the
+   name takes the text colour there (final review FR28). */
+.pfp-popover
+  .pfp-option-folder:is([aria-selected="true"], :active)
+  .pfp-option-title {
+  color: var(--text-color);
 }
 
 .pfp-option-folder .pfp-option-head > .pfp-icon {

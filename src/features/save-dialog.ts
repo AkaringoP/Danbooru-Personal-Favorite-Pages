@@ -21,7 +21,7 @@ import {
 } from '../model/folder';
 import type {FolderRecord} from '../model/folder';
 import {isLatest, LATEST_LABELS, latestKind, withLatest} from '../model/latest';
-import {isTagMemoOn, isWatched} from '../model/record';
+import {isPinned, isTagMemoOn, isWatched} from '../model/record';
 import type {PageRecord} from '../model/record';
 import {classify, sanitizeUrl, toSitePath} from '../model/url';
 import type {SanitizedUrl} from '../model/url';
@@ -263,6 +263,13 @@ function renderSaveDialog(
     oninput: onFolderNameInput,
   });
   // A name a folder has already: the page goes into that one (F-8).
+  // A pinned page moved goes to the top of its new place unpinned, as
+  // every move puts it: said before Update, and after (final review FR24).
+  const pinNote = makeElement('p', {
+    className: 'pfp-field-note pfp-pin-note',
+    'aria-live': 'polite',
+    hidden: true,
+  });
   const folderNote = makeElement('p', {
     className: 'pfp-field-note pfp-folder-note',
     'aria-live': 'polite',
@@ -407,6 +414,7 @@ function renderSaveDialog(
       makeField('label', 'Folder', folderSelect),
       folderNameField,
       folderNote,
+      pinNote,
       makeField('label', 'Memo', memoInput, makeCounter(memoInput, MEMO_MAX)),
       makeField(
         urlInput ? 'label' : 'div',
@@ -515,6 +523,23 @@ function renderSaveDialog(
       held ? `You have a folder named "${held.name}": it goes in there.` : '',
     );
     showTwinNote();
+    showPinNote();
+  }
+
+  /** The record a save changes, when it is one already saved. */
+  function savedRecord(): PageRecord | null {
+    return twin ? twin.page : existing;
+  }
+
+  /** @return Whether the save takes a pinned page to another folder. */
+  function unpins(): boolean {
+    const record = savedRecord();
+    return record !== null && isPinned(record) && folderChange()?.name !== null;
+  }
+
+  function showPinNote() {
+    // A twin's note says it already.
+    setMessage(pinNote, !twin && unpins() ? 'Moving it unpins it.' : '');
   }
 
   /**
@@ -633,6 +658,7 @@ function renderSaveDialog(
     folderStart = twin ? folderOf(twin.page) : firstFolder;
     if (!folderTouched) folderSelect.value = untouchedFolder();
     showTwinNote();
+    showPinNote();
     if (twin) {
       if (memoInput.value.trim() === '' && twin.page.memo) {
         setMemo(twin.page.memo);
@@ -659,8 +685,10 @@ function renderSaveDialog(
         : folder === null
           ? 'keeps its memo and puts it in the new folder.'
           : folder.name
-            ? `keeps its memo and puts it at the top of "${folder.name}".`
-            : 'keeps its memo and takes it out of its folder.';
+            ? `keeps its memo and puts it at the top of "${folder.name}"` +
+              (isPinned(twin.page) ? ', unpinned.' : '.')
+            : 'keeps its memo and takes it out of its folder' +
+              (isPinned(twin.page) ? ', unpinned.' : '.');
     twinNote.textContent = `${twinMessage(twin)} Moving it here ${keeps}`;
   }
 
@@ -729,13 +757,15 @@ function renderSaveDialog(
         await savePage(user.id, fields);
       }
       const unwatched = !watchNote.hidden;
+      const unpinned = unpins();
       close();
       const into =
         folder.name === null
           ? ''
-          : folder.name
-            ? ` Moved to "${folder.name}".`
-            : ' Moved out of its folder.';
+          : (folder.name
+              ? ` Moved to "${folder.name}".`
+              : ' Moved out of its folder.') +
+            (unpinned ? ' No longer pinned.' : '');
       showToast(
         isEdit
           ? `Updated.${into}${unwatched ? ' No longer watched.' : ''}`
@@ -750,7 +780,17 @@ function renderSaveDialog(
       console.error(LOG_PREFIX, err);
       const message = (err as {message?: unknown} | null)?.message;
       if (message === FOLDER_GONE_ERROR) {
-        dropFolderOption(folderSelect.value);
+        const gone = folderSelect.value;
+        if (gone !== NO_FOLDER && gone !== NEW_FOLDER) dropFolderOption(gone);
+        // Back to where the page is, not to the first choice: an Update
+        // then moves nothing it was not asked to (final review FR24).
+        const stays = [...folderSelect.options].some(
+          option => option.value === folderStart,
+        );
+        folderSelect.value = stays ? folderStart : NO_FOLDER;
+        folderNameField.hidden = folderSelect.value !== NEW_FOLDER;
+        showTwinNote();
+        showPinNote();
         showFolderError(`${describeError(err)} Pick another.`);
       } else if (
         message === FOLDERS_FULL_ERROR ||

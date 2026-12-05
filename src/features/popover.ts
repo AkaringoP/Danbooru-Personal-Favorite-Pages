@@ -1,6 +1,7 @@
 // The quick-jump popover and the phone drawer (phase 2, T2.4 #9; PLAN D7).
 import {
   BACKDROP_GRACE_MS,
+  DOUBLE_PRESS_SLOP_PX,
   DRAWER_SLIDE_MS,
   LIST_PATH,
   LOG_PREFIX,
@@ -179,11 +180,16 @@ function renderPopover(
   /** The folder on view; null for the top of the list (F.6). */
   let folderId: string | null = null;
   /**
-   * When the folder on view last changed. A press within
+   * When the folder on view last changed, and where the press that changed
+   * it was (null for a key or Back). A press there within
    * BACKDROP_GRACE_MS is the second half of a double click or a double
-   * tap, which would open what the redraw put under it (F.6 review).
+   * tap, which would press what the redraw put under it: a row, All,
+   * Close, Manage (F.6 review; final review FR6).
    */
   let movedAt = -Infinity;
+  let movedFrom: {x: number; y: number} | null = null;
+  /** The last press the panel let through. */
+  let lastPress: {x: number; y: number; at: number} | null = null;
   // The arrangements in the order picked, until the list or the order
   // changes: a filter applies on every key.
   let parts = new Map<string | null, ActiveRecord[]>();
@@ -462,11 +468,16 @@ function renderPopover(
       states = stored;
       artistNames = names;
       if (!again) {
-        // Opened on a page in a folder, with nothing typed yet: in that
-        // folder, at that page (F.6). No history entry: Back closes the
-        // drawer, as it was opened (only a folder entered adds one).
+        // Opened on a page in a folder: in that folder, at that page (F.6),
+        // whether or not something was typed while the list was read: a
+        // filter that finds nothing there looks in the other folders
+        // (final review FR11). No history entry: Back closes the drawer,
+        // as it was opened (only a folder entered adds one).
         const at = current ? (pageFolders.get(current.id) ?? null) : null;
-        if (at !== null && filterInput.value.trim() === '') placeFolder(at);
+        if (at !== null) {
+          placeFolder(at);
+          announce(`In the folder ${liveFolders.get(at)!.name}`);
+        }
       } else if (folderId !== null && !liveFolders.has(folderId)) {
         // Removed meanwhile, here or by a sync: the folder it was merged
         // into, or the top. A folder entry left behind would make the
@@ -477,6 +488,12 @@ function renderPopover(
           stepBack();
         }
         placeFolder(live);
+        // Said, as the list page's toast says it (final review FR25).
+        announce(
+          live === null
+            ? 'That folder is not there any more. All pages'
+            : `In the folder ${liveFolders.get(live)!.name}`,
+        );
       }
       // Once the list shows, with what it read: started together, the
       // two reads of 10,000 pages took 650 ms (final review R40). The
@@ -575,6 +592,8 @@ function renderPopover(
   function placeFolder(id: string | null) {
     folderId = id;
     movedAt = performance.now();
+    // Changed by the press being handled, if any.
+    movedFrom = lastPress && movedAt - lastPress.at < 100 ? lastPress : null;
     // The focus stays in the panel when the path it was on goes.
     if (id === null && pathBar.contains(document.activeElement)) {
       (focusFilter ? filterInput : panel).focus({preventScroll: true});
@@ -613,8 +632,11 @@ function renderPopover(
    * its name at the top, it opens with the filter cleared.
    */
   function enterFolder(id: string) {
+    // A page is opening: the history is on its way back for it (final
+    // review FR22).
+    if (leaving !== null) return;
     if (depth === 1 && !folderEntry) {
-      pushEntry(2);
+      pushEntry(2, id);
       folderEntry = true;
     }
     filterInput.value = '';
@@ -625,7 +647,7 @@ function renderPopover(
 
   /** Out to the top, by ←, the path's All; Back on a phone too. */
   function leaveFolder() {
-    if (folderId === null) return;
+    if (folderId === null || leaving !== null) return;
     // The folder's history entry goes too.
     if (folderEntry) {
       folderEntry = false;
@@ -681,49 +703,69 @@ function renderPopover(
           ...filterPages(scope, filterInput.value),
         ]
       : topOfList();
+    // Typed in a folder that holds none of it: the pages of the other
+    // folders that match, under their own heading, so Enter still opens
+    // one (final review FR11, user decision 2026-12-05).
+    const elsewhere: ActiveRecord[] =
+      folder && typed && !matches.length
+        ? filterPages(
+            allPages().filter(page => pageFolders.get(page.id) !== folder.id),
+            filterInput.value,
+          )
+        : [];
     // Feature C: while nothing is typed, the pages that show NEW come
     // first again: watched pages open only their new items, unread forum
     // topics open as saved (opening them reads them). Settings can leave
     // them in their place, with the label only (user request,
-    // 2026-12-04). Those of every folder, in a folder too, each named
-    // (F.6): the navbar's dot speaks for all of them.
+    // 2026-12-04). At the top those of every folder, each named: the
+    // navbar's dot speaks for all of them; in a folder its own only, so
+    // its pages are not pushed out of sight (final review FR5, user
+    // decision 2026-12-05).
     const fresh: PageEntry[] =
       typed || !app.settings.newFirst
         ? []
-        : allPages()
+        : (folder ? partOf(folder.id) : allPages())
             .filter(hasNews)
             .map(page => pageEntry(page, true));
-    shown = [
-      ...fresh,
-      ...matches
-        .slice(0, POPOVER_LIMIT)
-        .map(entry =>
-          isFolder(entry) ? makeFolderEntry(entry) : pageEntry(entry, false),
-        ),
-    ];
+    const listed = matches
+      .slice(0, POPOVER_LIMIT)
+      .map(entry =>
+        isFolder(entry) ? makeFolderEntry(entry) : pageEntry(entry, false),
+      );
+    const others = elsewhere
+      .slice(0, POPOVER_LIMIT)
+      .map(page => pageEntry(page, false));
+    shown = [...fresh, ...listed, ...others];
     options = shown.map(makeOption);
+    const group = (label: string, members: HTMLElement[], className = '') =>
+      makeElement(
+        'div',
+        {
+          className: `pfp-option-group ${className}`.trim(),
+          role: 'group',
+          'aria-label': label,
+        },
+        [
+          makeElement('div', {
+            className: 'pfp-option-group-label',
+            'aria-hidden': 'true',
+            text: label,
+          }),
+          ...members,
+        ],
+      );
     list.replaceChildren(
-      ...(fresh.length
+      ...(fresh.length ? [group('New', options.slice(0, fresh.length))] : []),
+      ...options.slice(fresh.length, fresh.length + listed.length),
+      ...(others.length
         ? [
-            makeElement(
-              'div',
-              {
-                className: 'pfp-option-group',
-                role: 'group',
-                'aria-label': 'New',
-              },
-              [
-                makeElement('div', {
-                  className: 'pfp-option-group-label',
-                  'aria-hidden': 'true',
-                  text: 'New',
-                }),
-                ...options.slice(0, fresh.length),
-              ],
+            group(
+              'In other folders',
+              options.slice(-others.length),
+              'pfp-option-group-others',
             ),
           ]
         : []),
-      ...options.slice(fresh.length),
     );
     // The pin column takes room only while something is pinned.
     list.classList.toggle(
@@ -737,15 +779,16 @@ function renderPopover(
     manage.href = folderHref(folder ? folder.id : null);
     manage.textContent = `Manage (${held.toLocaleString('en')}) →`;
     showPlace(folder, held);
-    const hidden = matches.length - (shown.length - fresh.length);
+    const hidden =
+      matches.length - listed.length + (elsewhere.length - others.length);
     if (!pages.length && !liveFolders.size) {
       setMessage(emptyListMessage());
-    } else if (!matches.length) {
+    } else if (!matches.length && !elsewhere.length) {
       setMessage(
         !typed
           ? 'No pages in this folder yet.'
           : folder
-            ? 'No pages in this folder match the filter.'
+            ? 'No pages in this folder or any other match the filter.'
             : 'No pages match the filter.',
       );
     } else {
@@ -1129,25 +1172,38 @@ function renderPopover(
   let folderEntry = false;
   /** Where to go once Back has taken the folder's entry away. */
   let leaving: string | null = null;
+  /**
+   * A page is taking the drawer's entry's place: another tap while it
+   * loads takes that place too, or the entry would stay under it, a dead
+   * Back (final review FR22).
+   */
+  let replacing = false;
+
+  /** @return This opening's mark in the current entry, if any. */
+  function entryMark(): Record<string, unknown> | undefined {
+    const state: unknown = history.state;
+    const mark = isRecord(state) ? state[PANEL_STATE_KEY] : undefined;
+    return isRecord(mark) && mark.id === historyId ? mark : undefined;
+  }
 
   /** @return How deep the current entry is, as its state says. */
   function entryDepth(): number {
-    const state: unknown = history.state;
-    const mark = isRecord(state) ? state[PANEL_STATE_KEY] : undefined;
-    return isRecord(mark) &&
-      mark.id === historyId &&
-      typeof mark.depth === 'number'
-      ? mark.depth
-      : 0;
+    const depth = entryMark()?.depth;
+    return typeof depth === 'number' ? depth : 0;
   }
 
-  /** Adds an entry that deep, keeping the page's own state beside it. */
-  function pushEntry(to: number) {
+  /**
+   * Adds an entry that deep, keeping the page's own state beside it.
+   * @param to
+   * @param folder The folder a folder's entry shows, which Forward
+   *     brings back.
+   */
+  function pushEntry(to: number, folder?: string) {
     const state: unknown = history.state;
     history.pushState(
       {
         ...(isRecord(state) ? state : {}),
-        [PANEL_STATE_KEY]: {id: historyId, depth: to},
+        [PANEL_STATE_KEY]: {id: historyId, depth: to, folder},
       },
       '',
     );
@@ -1175,6 +1231,7 @@ function renderPopover(
       leaving = null;
       if (depth === 1) {
         depth = 0;
+        replacing = true;
         location.replace(url);
       } else {
         location.assign(url);
@@ -1184,10 +1241,30 @@ function renderPopover(
     } else if (depth === 1 && folderEntry) {
       folderEntry = false;
       showFolder(null);
+      announce('All pages');
+    } else if (depth === 2 && !folderEntry) {
+      // Forward, back into the folder Back came out of; one gone since is
+      // stepped over, or the next Back would do nothing (final review
+      // FR22).
+      const id = entryMark()?.folder;
+      if (typeof id === 'string' && liveFolders.has(id)) {
+        folderEntry = true;
+        filterInput.value = '';
+        showFolder(id);
+        announce(
+          `${liveFolders.get(id)!.name}: ${countOf(partOf(id).length, 'page')}`,
+        );
+      } else {
+        stepBack();
+      }
     }
   }
 
   function navigate(url: string) {
+    if (replacing) {
+      location.replace(url);
+      return;
+    }
     if (depth === 0) {
       location.assign(url);
       return;
@@ -1204,6 +1281,7 @@ function renderPopover(
     }
     leaving = null;
     depth = 0;
+    replacing = true;
     location.replace(url);
   }
 
@@ -1219,7 +1297,7 @@ function renderPopover(
         : null;
     if (
       !link ||
-      depth === 0 ||
+      (depth === 0 && !replacing) ||
       event.defaultPrevented ||
       event.button !== 0 ||
       event.ctrlKey ||
@@ -1245,12 +1323,6 @@ function renderPopover(
         ? event.target.closest<HTMLElement>('.pfp-option')
         : null;
     if (!option) return;
-    // The second half of a double click or tap that changed the folder:
-    // nothing under it opens (a keyboard's click, detail 0, still does).
-    if (event.detail !== 0 && performance.now() - movedAt < BACKDROP_GRACE_MS) {
-      event.preventDefault();
-      return;
-    }
     const index = options.indexOf(option);
     select(index, false);
     const entry = shown[index];
@@ -1284,6 +1356,28 @@ function renderPopover(
     if (entry?.kind === 'page' && entry.marks && event.button === 1) {
       void markNewItemsSeen(user, entry.page);
     }
+  }
+
+  /**
+   * Before anything in the panel hears a press: the second half of a
+   * double click or tap that changed the folder presses nothing; a press
+   * elsewhere, or from the keyboard (detail 0), goes through.
+   * @param event
+   */
+  function holdSecondPress(event: MouseEvent) {
+    const {clientX: x, clientY: y} = event;
+    if (
+      event.detail !== 0 &&
+      movedFrom &&
+      performance.now() - movedAt < BACKDROP_GRACE_MS &&
+      Math.abs(x - movedFrom.x) <= DOUBLE_PRESS_SLOP_PX &&
+      Math.abs(y - movedFrom.y) <= DOUBLE_PRESS_SLOP_PX
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    lastPress = {x, y, at: performance.now()};
   }
 
   function onPointerMove(event: PointerEvent) {
@@ -1321,8 +1415,14 @@ function renderPopover(
     ) {
       // Into the folder picked, or out of the one on view while nothing
       // is typed; else the keys move in the text (F.6).
+      // → goes into a folder only from the end of the text, where it
+      // would not move the caret (final review FR23).
       const entry = shown[selected];
-      if (event.key === 'ArrowRight' && entry?.kind === 'folder') {
+      const {value, selectionStart, selectionEnd} = filterInput;
+      const atEnd =
+        selectionStart === selectionEnd &&
+        (selectionEnd === null || selectionEnd === value.length);
+      if (event.key === 'ArrowRight' && entry?.kind === 'folder' && atEnd) {
         event.preventDefault();
         enterFolder(entry.folder.id);
       } else if (
@@ -1388,6 +1488,7 @@ function renderPopover(
   stateRefreshers.add(refresh);
   syncArrivals.add(checkArrivals);
   keepTouches(overlay);
+  panel.addEventListener('click', holdSecondPress, {capture: true});
   showOverlay(overlay, false);
   stopFitting = fitToVisualViewport(overlay);
   // Its keys stay its own when the focus has left it (final review R44).

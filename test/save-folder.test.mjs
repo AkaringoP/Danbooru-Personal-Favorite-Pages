@@ -446,3 +446,96 @@ test('at 1,000 folders New folder… says so and saves nothing', async () => {
   await waitFor(() => pfp.$('#pfp-dialog') === null);
   assert.equal((await saved(pfp)).get(PAGE_URL).folderId, 'folder-0001');
 });
+
+test('a pinned page moved to another folder: the dialog says it unpins ' +
+    'it, and so does the toast (final review FR24)', async () => {
+  const pfp = await ready();
+  const art = plain(await pfp.probe('createFolder')(1, 'Art'));
+  const tags = plain(await pfp.probe('createFolder')(1, 'Tags'));
+  const page = plain(await pfp.probe('savePage')(1,
+      {url: PAGE_URL, title: 'Touhou', folderId: art.id}));
+  await pfp.probe('setPagePinned')(1, page.id, true);
+  await openDialog(pfp);
+  await waitFor(() => !button(pfp, 'Update').disabled);
+  const pinNote = pfp.$('#pfp-dialog .pfp-pin-note');
+  assert.equal(pinNote.hidden, true);
+  choose(pfp, tags.id);
+  assert.equal(pinNote.hidden, false);
+  assert.equal(pinNote.textContent, 'Moving it unpins it.');
+  choose(pfp, art.id);
+  assert.equal(pinNote.hidden, true, 'its own folder moves nothing');
+  choose(pfp, '');
+  assert.equal(pinNote.hidden, false);
+  choose(pfp, tags.id);
+  button(pfp, 'Update').click();
+  await waitFor(() => pfp.$('#pfp-dialog') === null);
+  const moved = (await saved(pfp)).get(PAGE_URL);
+  assert.equal(moved.folderId, tags.id);
+  assert.equal(moved.pinned, false);
+  assert.equal(toast(pfp), 'Updated. Moved to "Tags". No longer pinned.');
+
+  // Not pinned: no word of it.
+  await openDialog(pfp);
+  await waitFor(() => !button(pfp, 'Update').disabled);
+  choose(pfp, art.id);
+  assert.equal(pfp.$('#pfp-dialog .pfp-pin-note').hidden, true);
+  button(pfp, 'Update').click();
+  await waitFor(() => pfp.$('#pfp-dialog') === null);
+  assert.equal(toast(pfp), 'Updated. Moved to "Art".');
+});
+
+test('a pinned artist page moved here into another folder says it comes ' +
+    'unpinned (final review FR24)', async () => {
+  const pfp = await ready({url: `${SITE}/wiki_pages/zun`,
+    fetch: async () => jsonResponse([{id: 10, name: 'zun'}])});
+  const art = plain(await pfp.probe('createFolder')(1, 'Art'));
+  const tags = plain(await pfp.probe('createFolder')(1, 'Tags'));
+  const artist = plain(await pfp.probe('savePage')(1,
+      {url: `${SITE}/artists/10`, title: 'ZUN', folderId: art.id}));
+  await pfp.probe('setPagePinned')(1, artist.id, true);
+  await openDialog(pfp);
+  const primary = pfp.$('#pfp-dialog button[type=submit]');
+  await waitFor(() => primary.textContent === 'Move it here' &&
+    !primary.disabled);
+  const note = () => pfp.$$('#pfp-dialog .pfp-field-note')
+      .find((each) => each.textContent.startsWith('This artist')).textContent;
+  assert.match(note(), /keeps its memo, folder, place and pin\.$/);
+  choose(pfp, tags.id);
+  assert.match(note(), /puts it at the top of "Tags", unpinned\.$/);
+  choose(pfp, '');
+  assert.match(note(), /takes it out of its folder, unpinned\.$/);
+  // The twin's note says it: no second line.
+  assert.equal(pfp.$('#pfp-dialog .pfp-pin-note').hidden, true);
+  choose(pfp, tags.id);
+  primary.click();
+  await waitFor(() => pfp.$('#pfp-dialog') === null);
+  assert.equal(toast(pfp), 'Moved here from its artist page. ' +
+      'Moved to "Tags". No longer pinned.');
+});
+
+test('a folder removed while the dialog is open: the choice goes back to ' +
+    'the page\'s own folder, so the next Update moves nothing (final ' +
+    'review FR24)', async () => {
+  const pfp = await ready();
+  const art = plain(await pfp.probe('createFolder')(1, 'Art'));
+  const tags = plain(await pfp.probe('createFolder')(1, 'Tags'));
+  const page = plain(await pfp.probe('savePage')(1,
+      {url: PAGE_URL, title: 'Touhou', folderId: art.id}));
+  await openDialog(pfp);
+  await waitFor(() => !button(pfp, 'Update').disabled);
+  choose(pfp, tags.id);
+  await pfp.probe('removeFolder')(1, tags.id);
+  button(pfp, 'Update').click();
+  await waitFor(() => formError(pfp) !== '');
+  assert.equal(formError(pfp),
+      'This folder was removed meanwhile. Pick another.');
+  assert.equal(select(pfp).value, art.id);
+  assert.deepEqual([...select(pfp).options].map((each) => each.text),
+      ['No folder (Unfiled)', 'Art', 'New folder…']);
+  assert.equal(nameField(pfp).hidden, true);
+  button(pfp, 'Update').click();
+  await waitFor(() => pfp.$('#pfp-dialog') === null);
+  const kept = (await saved(pfp)).get(PAGE_URL);
+  assert.equal(kept.folderId, art.id);
+  assert.equal(kept.folderAt, page.folderAt, 'not moved');
+});
