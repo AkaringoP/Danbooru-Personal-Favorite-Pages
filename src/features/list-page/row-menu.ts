@@ -1,11 +1,10 @@
 // A list row's ⋯ menu (task L): moves to other list pages (Resolved 31),
 // and on a phone Edit / Remove as well (Resolved 43).
-import {sortPages} from '../../model/order';
 import {isPinned} from '../../model/record';
 import {makeElement} from '../../ui/dom';
 import {moveRequest, partBounds} from './move';
 import type {MoveRequest} from './move';
-import {pageOffset, pageSize} from './state';
+import {layerOrder, pageOffset, pageSize} from './state';
 import type {ListState} from './state';
 
 /** Space between a row's ⋯ button and its menu. */
@@ -200,7 +199,8 @@ export function moveActions(
   id: string,
   send: (request: MoveRequest, from: number, done: string) => unknown,
 ): Array<RowAction | null> {
-  const ordered = sortPages(state.pages, 'custom', 'asc');
+  // The part on view: a folder's pages, or the top of the list (F-5).
+  const ordered = layerOrder(state);
   const from = ordered.findIndex(page => page.id === id);
   if (from < 0) return [];
   // Moves stay within the row's part, pinned or not (Resolved 52).

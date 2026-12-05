@@ -56,6 +56,37 @@ const ICON_SHAPES = Object.freeze({
     ['path', {d: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z', class: 'pfp-bell-body'}],
     ['path', {d: 'M10 21a2 2 0 0 0 4 0'}],
   ],
+  // A folder (feature F): a folder's row, the path above a folder's
+  // pages, and a page's folder in a filter across folders.
+  folder: [
+    [
+      'path',
+      {
+        d:
+          'M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v10' +
+          'a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z',
+      },
+    ],
+  ],
+  // An open folder: the folder a drag is over (F.5d).
+  'folder-open': [
+    [
+      'path',
+      {
+        d:
+          'M3 18.5v-12A1.5 1.5 0 0 1 4.5 5h4.6l2 2h7.4A1.5 1.5 0 0 1 20 8.5' +
+          'V10M3 18.5l2.6-7.4A1.6 1.6 0 0 1 7.1 10h13.3a1 1 0 0 1 .95 1.3' +
+          'l-2.4 7.2a1.5 1.5 0 0 1-1.4 1H4.5A1.5 1.5 0 0 1 3 18.5z',
+      },
+    ],
+  ],
+  // A clock: the recent folders of a drag's strip.
+  clock: [
+    ['circle', {cx: 12, cy: 12, r: 8.5}],
+    ['path', {d: 'M12 7.5V12l3 2'}],
+  ],
+  // An arrow turning back: out of a folder, to the pages in none.
+  out: [['path', {d: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11'}]],
   // A bookmark with a plus; once saved, CSS fills it and hides the plus.
   bookmark: [
     ['path', {d: 'M6 3.5h12V21l-6-4-6 4z', class: 'pfp-bookmark-body'}],

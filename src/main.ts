@@ -45,6 +45,7 @@ import {
   sortOrderBetween,
 } from './features/list-page/move';
 import {titleBeforeList} from './features/list-page/title';
+import {stripFolders, zoneOf} from './features/list-page/drop';
 import {closePopover} from './features/popover';
 import {closeSaveDialog, makeField} from './features/save-dialog';
 import {
@@ -152,6 +153,8 @@ import {
   renewSyncClaim,
   isSyncHintDismissed,
   dismissSyncHint,
+  noteRecentFolder,
+  readRecentFolders,
   restoreDailyCheckTime,
   saveSettings,
 } from './storage/settings';
@@ -348,6 +351,10 @@ if (import.meta.env.MODE === 'test') {
     listAllFolders,
     listFolders,
     movePages,
+    noteRecentFolder,
+    readRecentFolders,
+    stripFolders,
+    zoneOf,
     removeFolder,
     renameFolder,
     resolveFolder,

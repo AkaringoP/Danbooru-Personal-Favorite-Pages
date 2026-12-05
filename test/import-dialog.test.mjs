@@ -263,6 +263,8 @@ test('a Sync preview that only moves a folder can be applied, and a ' +
   assert.equal(apply(pfp).disabled, false);
   apply(pfp).click();
   await waitFor(() => pfp.$('#pfp-dialog') === null);
+  assert.match(pfp.$('#pfp-toast').textContent,
+      /^Imported: \d+ new, \d+ updated, \d+ removed, 3 folders changed\./);
   const live = plain(await pfp.probe('listFolders')(1));
   assert.deepEqual(live.map((each) => each.name).sort(), ['Art', 'OLD']);
   assert.equal(live.find((each) => each.id === art.id).pinned, true);
@@ -325,6 +327,9 @@ test('another account\'s export is Add mode: tick boxes, saved pages ' +
   ], {user_id: 2, user_name: 'noa'});
   await paste(pfp, text, previewed(pfp));
   assert.match(preview(pfp), /From @noa: pages to add to your list\./);
+  assert.equal(pfp.$('.pfp-import-into').textContent,
+      'Into a new folder, Imported');
+  assert.ok(pfp.$('.pfp-import-into .pfp-icon-folder'));
   assert.match(counts(pfp), /2 to add · 1 already saved/);
   const ticks = pfp.$$('.pfp-import-list input[type="checkbox"]');
   assert.deepEqual(ticks.map((tick) => tick.checked), [false, true, true]);
@@ -340,7 +345,74 @@ test('another account\'s export is Add mode: tick boxes, saved pages ' +
   assert.ok(titles.includes('Dogs'));
   assert.ok(!titles.includes('Foxes'));
   assert.ok(!titles.includes('Cats again'));
-  assert.match(pfp.$('#pfp-toast').textContent, /^Added 1 saved page\./);
+  assert.match(pfp.$('#pfp-toast').textContent,
+      /^Added 1 saved page to Imported\./);
+  // Into a folder named Imported, made for it (F-7, F-14).
+  const folders = plain(await pfp.probe('listAllFolders')(1));
+  assert.deepEqual(folders.map((folder) => folder.name), ['Imported']);
+  const dogs = (await storedRecords(pfp))
+      .find((record) => record.title === 'Dogs');
+  assert.equal(dogs.folderId, folders[0].id);
+  await waitFor(() => pfp.$('.pfp-folder-row'));
+  assert.match(pfp.$('.pfp-folder-row').textContent, /Imported/);
+});
+
+test('an Add goes into the folder named Imported, letter case aside, at ' +
+    'its top; a page removed here comes back into it', async () => {
+  const pfp = await openList([
+    ...SAVED,
+    {url: '/pools/7', title: 'Removed', sortOrder: 500, deletedAt: 1},
+  ]);
+  const folder = await pfp.probe('createFolder')(1, 'imported');
+  await pfp.probe('savePage')(1,
+      {url: 'https://danbooru.donmai.us/pools/8', title: 'Kept in it',
+        folderId: folder.id});
+  await pfp.probe('createFolder')(1, 'Other');
+  pfp.$$('.pfp-subnav-action')
+      .find((each) => each.textContent === 'Import').click();
+  await waitFor(() => pfp.$('#pfp-dialog') !== null);
+  await paste(pfp, exportText([
+    {url: '/pools/9', title: 'Nine'},
+    {url: '/pools/7', title: 'Seven'},
+  ], {user_id: 2, user_name: 'noa'}), previewed(pfp));
+  assert.equal(pfp.$('.pfp-import-into').textContent,
+      'Into the folder imported');
+  apply(pfp).click();
+  await waitFor(() => pfp.$('#pfp-dialog') === null);
+  assert.match(pfp.$('#pfp-toast').textContent,
+      /^Added 2 saved pages to imported\./);
+  const folders = plain(await pfp.probe('listAllFolders')(1));
+  assert.deepEqual(folders.map((each) => each.name).sort(),
+      ['Other', 'imported'], 'no second folder');
+  const stored = await storedRecords(pfp);
+  const inIt = stored
+      .filter((record) => record.folderId === folder.id && !record.deletedAt)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((record) => record.title);
+  assert.deepEqual(inIt, ['Nine', 'Seven', 'Kept in it'],
+      'a block at the top of the folder, in the file\'s order');
+  const seven = stored.find((record) => record.url.endsWith('/pools/7'));
+  assert.equal(seven.deletedAt, null);
+  assert.equal(seven.folderAt, seven.updatedAt);
+});
+
+test('an Add that adds nothing makes no folder', async () => {
+  const pfp = await openImport();
+  const text = exportText([
+    {url: '/posts?tags=cat', title: 'Cats again'},
+    {url: '/posts?tags=dog', title: 'Dogs'},
+  ], {user_id: 2, user_name: 'noa'});
+  await paste(pfp, text, previewed(pfp));
+  pfp.$$('.pfp-import-list input[type="checkbox"]')[1].click();
+  assert.match(counts(pfp), /0 to add · 1 already saved/);
+  assert.equal(apply(pfp).disabled, true);
+  const me = {id: 1, name: 'me'};
+  const parsed = pfp.probe('parseImport')(text, me);
+  assert.deepEqual(plain(await pfp.probe('applyImport')(me, parsed,
+      {includeMemos: false,
+        skip: new Set(['https://danbooru.donmai.us/posts?tags=dog'])})),
+  {added: 0, already: 1});
+  assert.deepEqual(plain(await pfp.probe('listAllFolders')(1)), []);
 });
 
 test('a long Add preview draws its ticks 200 at a time', async () => {

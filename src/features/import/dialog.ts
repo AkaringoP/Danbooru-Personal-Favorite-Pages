@@ -3,6 +3,7 @@ import {
   ENTRY_LIMIT,
   FOLDER_LIMIT,
   IMPORT_ADD_CHUNK,
+  IMPORT_FOLDER_NAME,
   IMPORT_LIST_MAX,
   IMPORT_PASTE_DELAY_MS,
   IMPORT_REASONS,
@@ -17,6 +18,7 @@ import {listAllFolders} from '../../storage/folders';
 import {listAllRecords} from '../../storage/pages';
 import {dismissSyncHint, isSyncHintDismissed} from '../../storage/settings';
 import {describeError, isOverlayOpen, makeElement} from '../../ui/dom';
+import {makeIcon} from '../../ui/icons';
 import {openModal} from '../../ui/modal';
 import {countOf} from '../../ui/text';
 import {showToast} from '../../ui/toast';
@@ -24,7 +26,14 @@ import {isSyncAllowed, syncTokenFor} from '../sync/connection';
 import {openSyncDialog} from '../sync/onboarding';
 import {applyImport} from './apply';
 import {parseImport, readImportFile, ReadImport} from './parse';
-import {ImportPlan, planAdd, planSync, savedAfter, SyncPlan} from './plan';
+import {
+  heldImportFolder,
+  ImportPlan,
+  planAdd,
+  planSync,
+  savedAfter,
+  SyncPlan,
+} from './plan';
 import {folderChanges, foldersAfter, planFolders} from './plan-folders';
 
 /**
@@ -277,6 +286,7 @@ export function openImportDialog(user: User, file: File | null = null) {
           includeMemos: memoBox.checked,
           skip,
           now: Date.now(),
+          folders: localFolders,
         });
   }
 
@@ -438,6 +448,18 @@ export function openImportDialog(user: User, file: File | null = null) {
             'saved here changes.',
         ),
       );
+      // Whoever's file it is, the pages go into one folder (F-7, F-14).
+      const held = heldImportFolder(localFolders);
+      nodes.push(
+        makeElement('p', {className: 'pfp-import-into'}, [
+          makeIcon('folder'),
+          makeElement('span', {
+            text: held
+              ? `Into the folder ${held.name}`
+              : `Into a new folder, ${IMPORT_FOLDER_NAME}`,
+          }),
+        ]),
+      );
       nodes.push(countsLine, limitLine);
       const saved = new Set(local.filter(isActive).map(record => record.url));
       if (parsed.pages.some(page => page.memo && !saved.has(page.url))) {
@@ -579,17 +601,24 @@ export function openImportDialog(user: User, file: File | null = null) {
     busy = true;
     update();
     try {
+      // The folder the preview named, for the toast.
+      const into =
+        parsed.mode === 'sync'
+          ? undefined
+          : (heldImportFolder(localFolders)?.name ?? IMPORT_FOLDER_NAME);
       const counts = await applyImport(user, parsed, {
         includeMemos: memoBox.checked,
         skip,
       });
       // Apply is a button of the open dialog.
       close!();
+      const {folders = 0} = counts;
       showToast(
-        parsed.mode === 'sync'
+        into === undefined
           ? `Imported: ${counts.added} new, ${counts.updated} updated, ` +
-              `${counts.removed} removed.`
-          : `Added ${countOf(counts.added, 'saved page')}.`,
+              `${counts.removed} removed` +
+              (folders ? `, ${countOf(folders, 'folder')} changed.` : '.')
+          : `Added ${countOf(counts.added, 'saved page')} to ${into}.`,
         {long: true},
       );
       notifyPagesChanged();

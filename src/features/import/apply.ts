@@ -10,7 +10,7 @@ import {
   STORE_PAGES,
   STORE_SETTINGS,
 } from '../../config';
-import type {FolderRecord} from '../../model/folder';
+import {type FolderRecord, isActiveFolder} from '../../model/folder';
 import type {User} from '../../model/user';
 import {newId, requestToPromise, withStores} from '../../storage/db';
 import {isWatched, type PageRecord} from '../../model/record';
@@ -38,7 +38,9 @@ import {folderChanges, foldersAfter, planFolders} from './plan-folders';
  * of one here at the same address takes its state over. Any failure
  * leaves the list as it was. A Sync import merges the folders in the same
  * transaction (feature F); a folder id that is another account's on this
- * browser is not written over, and its pages show in no folder. Past
+ * browser is not written over, and its pages show in no folder. An Add
+ * puts its pages in the folder IMPORT_FOLDER_NAME, made in the same
+ * transaction when there is none (planAdd; F-7, F-14). Past
  * ENTRY_LIMIT pages it throws FULL_ERROR, past FOLDER_LIMIT folders
  * FOLDERS_FULL_ERROR.
  *
@@ -97,14 +99,20 @@ export async function applyImport(
     'readwrite',
     async (store, state, settings, folderStore) => {
       const local = await getAllForUser(store, user.id);
-      const whole = planFor(
-        local,
-        await getFoldersForUser(folderStore, user.id),
-      );
+      const ownFolders = await getFoldersForUser(folderStore, user.id);
+      const whole = planFor(local, ownFolders);
       const plan = whole.pages;
       if (savedAfter(local, plan) > ENTRY_LIMIT) throw new Error(FULL_ERROR);
       if (whole.folders && foldersAfter(whole.folders) > FOLDER_LIMIT) {
         throw new Error(FOLDERS_FULL_ERROR);
+      }
+      // An Add's folder, made with its pages (F-14).
+      const into = 'into' in plan ? plan.into : null;
+      if (into?.made) {
+        if (ownFolders.filter(isActiveFolder).length >= FOLDER_LIMIT) {
+          throw new Error(FOLDERS_FULL_ERROR);
+        }
+        await requestToPromise(folderStore.add(into.folder));
       }
       if (whole.folders) {
         const puts = whole.folders.puts;

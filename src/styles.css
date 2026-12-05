@@ -210,6 +210,53 @@ body {
   margin-left: 1.6em;
 }
 
+/* Move to folder… (F-16): what moves, in a line or two, then one radio a
+   line: no folder, the folders with their icon, New folder…; the folder
+   the pages are in is shown, not offered. */
+.pfp-move-what {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--pfp-muted-text-color);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.pfp-folder-picks {
+  gap: 0;
+}
+
+.pfp-folder-picks .pfp-check {
+  min-height: 32px;
+}
+
+.pfp-pick-name {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pfp-folder-picks .pfp-icon-folder {
+  width: 1.2em;
+  height: 1.2em;
+  color: var(--pfp-muted-text-color);
+}
+
+.pfp-pick-here {
+  color: var(--pfp-muted-text-color);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .pfp-folder-picks .pfp-check {
+    min-height: 44px;
+  }
+}
+
 .pfp-export-summary {
   margin: 0;
   color: var(--pfp-muted-text-color);
@@ -561,6 +608,23 @@ body {
 
 .pfp-import-preview .pfp-import-warning {
   color: var(--error-color);
+}
+
+/* Add mode: the folder the pages go into (F-7, F-14). */
+.pfp-import-preview .pfp-import-into {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+
+.pfp-import-into .pfp-icon-folder {
+  width: 1.15em;
+  height: 1.15em;
+  color: var(--link-color);
+}
+
+.pfp-import-into span {
+  min-width: 0;
 }
 
 /* Sync mode: the pages it adds, changes and removes. */
@@ -1398,7 +1462,8 @@ body {
   /* Phones: ticking a row fills its round mark with water: the level
      rises while its waves travel across, the paler back wave a little
      ahead and the other way, then the tick pops in; unticking drains it
-     (user requests, 2026-12-04). The card's tint fades with it. */
+     (user requests, 2026-12-04; filling in 440ms, not 760ms, user
+     request 2026-12-05). The card's tint fades with it. */
   .pfp-page .pfp-select-mark {
     transition: box-shadow 120ms ease;
   }
@@ -1411,14 +1476,14 @@ body {
 
   .pfp-page input:checked + .pfp-select-mark::after,
   .pfp-page input:indeterminate + .pfp-select-mark::after {
-    transition: transform 760ms cubic-bezier(0.3, 0.1, 0.5, 1),
-      mask-position 760ms linear;
+    transition: transform 440ms cubic-bezier(0.3, 0.1, 0.5, 1),
+      mask-position 440ms linear;
   }
 
   .pfp-page input:checked + .pfp-select-mark::before,
   .pfp-page input:indeterminate + .pfp-select-mark::before {
-    transition: transform 660ms cubic-bezier(0.3, 0.1, 0.5, 1),
-      mask-position 760ms linear;
+    transition: transform 380ms cubic-bezier(0.3, 0.1, 0.5, 1),
+      mask-position 440ms linear;
   }
 
   .pfp-page .pfp-select-mark .pfp-icon {
@@ -1427,8 +1492,8 @@ body {
 
   .pfp-page input:checked + .pfp-select-mark .pfp-icon-check,
   .pfp-page input:indeterminate + .pfp-select-mark .pfp-icon-dash {
-    transition: opacity 120ms ease 460ms,
-      transform 260ms cubic-bezier(0.3, 1.6, 0.5, 1) 460ms;
+    transition: opacity 120ms ease 260ms,
+      transform 260ms cubic-bezier(0.3, 1.6, 0.5, 1) 260ms;
   }
 
   /* Ahead of the row-move rules below, which replace it while a row
@@ -1480,6 +1545,42 @@ body {
 
   .pfp-table-sorting .pfp-row.pfp-row-settling {
     transition: transform 150ms ease;
+  }
+
+  /* A page over a folder waits in its gap: it slides there from the
+     pointer, and back to it when the pointer leaves (F.5d). */
+  .pfp-table-sorting .pfp-row.pfp-row-placeholder {
+    transition: transform 150ms ease;
+  }
+
+  /* The strip of folders slides down as a drag of pages starts (F-11 E),
+     and a folder opens with a little jump as a page comes over it
+     (F-11 B). */
+  .pfp-drop-strip {
+    animation: pfp-strip-in 200ms ease-out;
+  }
+
+  @keyframes pfp-strip-in {
+    from {
+      transform: translateY(calc(-100% - 8px));
+    }
+  }
+
+  .pfp-drop-target .pfp-icon-folder-open {
+    scale: 1.15;
+    animation: pfp-folder-open 240ms ease-out;
+  }
+
+  @keyframes pfp-folder-open {
+    0% {
+      scale: 1;
+    }
+    50% {
+      scale: 1.35;
+    }
+    100% {
+      scale: 1.15;
+    }
   }
 }
 
@@ -1659,7 +1760,7 @@ body {
 }
 
 /* How many pages each filter keeps, as a badge. */
-.pfp-page .pfp-view-chip :is(.pfp-stale-count, .pfp-new-count) {
+.pfp-page .pfp-view-chip :is(.pfp-stale-count, .pfp-new-count, .pfp-unfiled-count) {
   box-sizing: border-box;
   min-width: 18px;
   padding: 0 6px;
@@ -1759,6 +1860,11 @@ body {
   margin: 0;
   padding: 0.125em 0.75em;
   font: inherit;
+}
+
+/* A phone's line has room for three, by short names (F-15). */
+.pfp-page .pfp-text-narrow {
+  display: none;
 }
 
 .pfp-page .pfp-select,
@@ -1945,6 +2051,115 @@ body {
   color: var(--pfp-muted-text-color);
   font-size: 0.85em;
   overflow-wrap: anywhere;
+}
+
+/* Feature F (F-5): in a folder, the heading is the path to it; its first
+   part goes back to the top of the list. It runs as text, so a long name
+   goes on under it. Focused by script only, as where the keyboard starts
+   again, so it shows no ring. */
+.pfp-page .pfp-page-heading {
+  overflow-wrap: anywhere;
+}
+
+.pfp-page .pfp-page-heading:focus {
+  outline: none;
+}
+
+.pfp-page .pfp-path-top {
+  font-weight: normal;
+}
+
+.pfp-page .pfp-path-separator {
+  margin: 0 0.35em;
+  color: var(--pfp-muted-text-color);
+  font-weight: normal;
+}
+
+.pfp-page .pfp-path-lead {
+  white-space: nowrap;
+}
+
+/* 18px in a folder's row, as the page's other icons; sized to the text
+   where it stands in a line. */
+.pfp-icon:is(.pfp-icon-folder, .pfp-icon-folder-open) {
+  fill: color-mix(in srgb, currentColor 14%, transparent);
+  stroke-width: 1.8;
+}
+
+/* In a line of text (the heading, a page's address) it sits on the line
+   as a letter does; the page's icons are blocks otherwise. */
+.pfp-page :is(.pfp-page-heading, .pfp-row-folder) .pfp-icon-folder {
+  display: inline-block;
+  vertical-align: -0.2em;
+}
+
+.pfp-page .pfp-page-heading .pfp-icon-folder {
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 0.3em;
+  color: var(--link-color);
+  vertical-align: -0.1em;
+}
+
+/* A folder's row: its icon and name in bold, opening it, and under them
+   how many pages it holds, with how many show NEW or need a look. */
+.pfp-table .pfp-col-title > a.pfp-folder-link {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35em;
+  overflow: visible;
+  font-weight: bold;
+}
+
+.pfp-table .pfp-folder-link > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.pfp-table .pfp-folder-link .pfp-icon-folder {
+  margin-top: 0.05em;
+}
+
+.pfp-table .pfp-folder-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  padding-left: 1.5em;
+  color: var(--pfp-muted-text-color);
+  font-size: 0.85em;
+}
+
+.pfp-folder-stale {
+  border-color: var(--forum-topic-status-rejected-color);
+  color: var(--forum-topic-status-rejected-color);
+}
+
+/* A filter across folders names each page's folder before its address,
+   as a link into it. */
+.pfp-table a.pfp-row-folder,
+.pfp-table a.pfp-row-folder:visited {
+  display: inline-block;
+  max-width: min(100%, 16em);
+  margin-right: 0.6em;
+  overflow: hidden;
+  color: var(--pfp-muted-text-color);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.pfp-table a.pfp-row-folder:hover {
+  color: var(--link-hover-color);
+}
+
+.pfp-table .pfp-row-folder .pfp-icon-folder {
+  width: 1.25em;
+  height: 1.25em;
+  margin-right: 0.2em;
 }
 
 /* Feature B's status chips (B.6), drawn like Danbooru's forum topic
@@ -2289,6 +2504,291 @@ body {
   }
 }
 
+/* Dropping pages on folders (feature F, F.5d; F-11, F-17, F-20; mock-ups
+   11 and 12). */
+
+/* Said to screen readers only: what a drag of pages does. */
+.pfp-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Where a page can go while it is dragged: the folders' rows and, in a
+   folder, the path's top, ringed with dashes (F-11 A). */
+.pfp-table.striped .pfp-row.pfp-drop-candidate,
+.pfp-page .pfp-path-top.pfp-drop-candidate {
+  outline: 2px dashed color-mix(in srgb, var(--link-color) 55%, transparent);
+  outline-offset: -2px;
+}
+
+.pfp-page .pfp-path-top.pfp-drop-candidate {
+  border-radius: var(--pfp-radius);
+  outline-offset: 2px;
+}
+
+/* The one under the pointer: a solid ring and a tint, the 16% of
+   Material's dragged-over state. */
+.pfp-table.striped .pfp-row.pfp-drop-target,
+.pfp-page .pfp-path-top.pfp-drop-target {
+  outline: 2px solid var(--link-color);
+  background: color-mix(in srgb, var(--link-color) 16%, transparent);
+}
+
+/* Its folder opens (F-11 B): the open icon goes in before the closed
+   one, which hides. */
+:is(.pfp-row, .pfp-drop-chip).pfp-drop-target .pfp-icon.pfp-icon-folder {
+  display: none;
+}
+
+/* "Move into this folder", in a folder's row's memo place (PC). */
+.pfp-table .pfp-drop-hint {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--button-primary-background-color);
+  color: var(--button-text-color);
+  font-size: 0.85em;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+/* A page waiting in its gap while the pointer is over a folder, and
+   every page of a drag of several: a faded dashed place (F-20). */
+.pfp-table.striped .pfp-row.pfp-row-dragging.pfp-row-placeholder {
+  box-shadow: none;
+  opacity: 0.5;
+  outline: 2px dashed var(--pfp-muted-text-color);
+  outline-offset: -2px;
+}
+
+/* The other pages a drag of several carries fade where they are. */
+.pfp-table.striped .pfp-row.pfp-row-carried {
+  opacity: 0.4;
+}
+
+/* Dropped in a folder: gone until the list is read again. */
+.pfp-table .pfp-row.pfp-row-gone {
+  display: none;
+}
+
+/* The strip of folders at the top of the window (F-11 E): a floating
+   bar of dashed chips, the recent folders first, Other folder… last. It
+   only shows where a drop goes; the pointer's place is worked out from
+   the chips' boxes (drag.ts), so it takes no pointer events. It, the
+   pill and the ghosts lie over the toast, which the last drop's left at
+   the same corner; no window opens while they show. */
+.pfp-drop-strip {
+  position: fixed;
+  top: 8px;
+  right: 0;
+  left: 0;
+  z-index: calc(var(--pfp-z-overlay) + 2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100vw - 16px);
+  margin: 0 auto;
+  padding: 6px 8px;
+  border: 1px solid var(--default-border-color);
+  border-radius: 24px;
+  background: var(--card-background-color);
+  color: var(--text-color);
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+}
+
+.pfp-drop-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  color: var(--pfp-muted-text-color);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.pfp-drop-label .pfp-icon,
+.pfp-drop-chip .pfp-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.pfp-drop-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: 14em;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 2px dashed color-mix(in srgb, var(--link-color) 55%, transparent);
+  border-radius: 18px;
+  color: var(--text-color);
+  white-space: nowrap;
+}
+
+.pfp-drop-chip .pfp-icon {
+  color: var(--link-color);
+}
+
+.pfp-drop-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pfp-drop-chip.pfp-drop-other {
+  border-style: solid;
+  border-width: 1px;
+  color: var(--link-color);
+}
+
+.pfp-drop-count {
+  box-sizing: border-box;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--form-input-border-color);
+  color: var(--text-color);
+  font-size: 0.8em;
+  line-height: 18px;
+  text-align: center;
+}
+
+.pfp-drop-count[hidden] {
+  display: none;
+}
+
+.pfp-drop-chip.pfp-drop-target {
+  border: 2px solid var(--link-color);
+  background: color-mix(in srgb, var(--link-color) 16%, var(--card-background-color));
+  color: var(--link-color);
+}
+
+/* The pill that follows the pointer (F-20): the title, then where a
+   drop goes; several pages make a stack with their count. */
+.pfp-drag-pill {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: calc(var(--pfp-z-overlay) + 2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  max-width: min(280px, calc(100vw - 8px));
+  padding: 6px 12px;
+  border: 1px solid var(--default-border-color);
+  border-radius: var(--pfp-radius);
+  background: var(--card-background-color);
+  color: var(--text-color);
+  box-shadow: var(--shadow-lg);
+  opacity: 0.95;
+  pointer-events: none;
+}
+
+.pfp-drag-pill[hidden] {
+  display: none;
+}
+
+.pfp-pill-title,
+.pfp-pill-where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pfp-pill-title {
+  font-weight: bold;
+}
+
+.pfp-pill-where {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--pfp-muted-text-color);
+  font-size: 0.85em;
+}
+
+.pfp-pill-aimed .pfp-pill-where {
+  color: var(--link-color);
+}
+
+.pfp-pill-where .pfp-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.pfp-pill-where > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Two cards behind it, a little apart. */
+.pfp-drag-stack::before,
+.pfp-drag-stack::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--default-border-color);
+  border-radius: var(--pfp-radius);
+  background: var(--card-background-color);
+}
+
+.pfp-drag-stack::before {
+  transform: translate(4px, 4px);
+}
+
+.pfp-drag-stack::after {
+  z-index: -2;
+  transform: translate(8px, 8px);
+}
+
+/* The count of several pages: a round badge at the top right. */
+.pfp-pill-count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  box-sizing: border-box;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--button-primary-background-color);
+  color: var(--button-text-color);
+  font-size: 0.8em;
+  font-weight: bold;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* The other pages carried, on their way to the pill. */
+.pfp-drag-ghost {
+  position: fixed;
+  z-index: calc(var(--pfp-z-overlay) + 2);
+  box-sizing: border-box;
+  padding: 6px 12px;
+  overflow: hidden;
+  border: 1px solid var(--default-border-color);
+  border-radius: var(--pfp-radius);
+  background: var(--card-background-color);
+  color: var(--text-color);
+  box-shadow: var(--shadow-lg);
+  font-weight: bold;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transform-origin: top left;
+  pointer-events: none;
+}
+
 /* Row menu: the box of Danbooru's popup menus (their common-tooltip
    theme). It lives on <body>, outside .pfp-page, below our overlays. */
 .pfp-menu {
@@ -2558,6 +3058,12 @@ body {
     flex: none;
   }
 
+  /* With a page ticked, a finger on a mark slides along the marks,
+     ticking the rows it passes, instead of scrolling (F-19 a; slide.ts). */
+  .pfp-page .pfp-list.pfp-selecting .pfp-select-box {
+    touch-action: none;
+  }
+
   .pfp-page .pfp-select-box > input {
     position: absolute;
     inset: 0;
@@ -2682,14 +3188,32 @@ body {
     font-size: 0.85em;
   }
 
+  .pfp-page .pfp-text-wide,
+  .pfp-page .pfp-bulk-actions .pfp-wide-only {
+    display: none;
+  }
+
+  .pfp-page .pfp-text-narrow {
+    display: inline;
+  }
+
+  .pfp-page .pfp-bulk-actions .pfp-bulk-more {
+    min-width: 44px;
+    padding: 0;
+  }
+
   .pfp-page .pfp-select-all-text {
     display: inline;
     color: var(--text-color);
+    white-space: nowrap;
   }
 
+  /* The count goes on to a second line rather than past the edge
+     (", in all folders", F-5). */
   .pfp-page .pfp-summary-text {
+    min-width: 0;
     margin-left: auto;
-    white-space: nowrap;
+    text-align: right;
   }
 
   .pfp-page .pfp-count-wide {
@@ -2715,6 +3239,18 @@ body {
     inset: -10px -4px;
   }
 
+  /* The path's way back to the top, 31px tall in the heading: 44px the
+     same way (R50). */
+  .pfp-page .pfp-path-top {
+    position: relative;
+  }
+
+  .pfp-page .pfp-path-top::before {
+    content: "";
+    position: absolute;
+    inset: -7px -4px;
+  }
+
   /* A long address in two lines; Edit shows it whole (final review
      R51: four to seven lines a card). */
   .pfp-table .pfp-row-url {
@@ -2722,6 +3258,25 @@ body {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
+  }
+
+  /* The strip of folders a drag shows: two lines, no label, chips a
+     finger's 44px (R50; mock-up 12). */
+  .pfp-drop-label {
+    display: none;
+  }
+
+  .pfp-drop-chip {
+    min-height: 44px;
+    border-radius: 22px;
+  }
+
+  /* A folder's row has no tick, but its name starts where the pages'
+     titles do (F-16). */
+  .pfp-table .pfp-folder-row .pfp-col-select::before {
+    content: "";
+    display: block;
+    width: 44px;
   }
 
   /* R50: Remove selected and Clear, 44px tall and apart; the filter

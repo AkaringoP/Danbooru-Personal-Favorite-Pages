@@ -542,6 +542,13 @@ export const IMPORT_LIST_MAX = 20;
  * review R40).
  */
 export const IMPORT_ADD_CHUNK = 200;
+/**
+ * The folder every Add import puts its pages in, whoever's file it is
+ * (feature F, F-7, F-14): the live folder of this name, letter case aside
+ * (folderNameKey), or a new one at the top of the list. Renamed or
+ * removed, the next Add makes another.
+ */
+export const IMPORT_FOLDER_NAME = 'Imported';
 /** Pause after typing or pasting before the text is read. */
 export const IMPORT_PASTE_DELAY_MS = 250;
 /** Why an imported entry was left out, as the preview says it. */
@@ -718,3 +725,11 @@ export const DEVICE_FLOW_MAX_MS = 15 * 60 * 1000;
 export const SYNC_EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 /** The settings row key that a sync hint was dismissed for an account. */
 export const SYNC_HINT_KEY = 'syncHintDismissed';
+/**
+ * The settings row key of an account's recent folders on this browser:
+ * the ids of the folders pages last went into, newest first (feature F,
+ * F.5d: the strip of folders a drag shows). Never exported or synced.
+ */
+export const RECENT_FOLDERS_KEY = 'recentFolders';
+/** How many recent folders a browser keeps for an account. */
+export const RECENT_FOLDERS_MAX = 10;

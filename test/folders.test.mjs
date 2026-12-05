@@ -277,6 +277,57 @@ test('moving pages puts them at the top of the folder in the order given, ' +
   assert.equal(await fn('undoMove')(2, second), 0, 'not another account');
 });
 
+test('a move to a folder by name takes the folder of that name, or makes ' +
+    'one in the same transaction; Undo takes away one it made while it is ' +
+    'empty and unchanged (F-16)', async () => {
+  const {create, save, fn, records, folders} = storage();
+  const art = await create('Art');
+  const a = await save({url: at('/pools/1'), title: 'A'});
+  const b = await save({url: at('/pools/2'), title: 'B'});
+
+  const held = await fn('movePages')(1, [a.id], {name: '  aRT '});
+  assert.equal(held.folder.id, art.id, 'letter case aside');
+  assert.equal(held.made, false);
+  assert.equal((await folders()).length, 1);
+
+  assert.equal((await refusal(fn('movePages')(1, [b.id], {name: ' '})))
+      .message, 'folder name empty');
+  const nothing = await fn('movePages')(1, [a.id], {name: 'Art'});
+  assert.equal(nothing.pages.length, 0, 'there already');
+
+  const made = await fn('movePages')(1, [b.id, a.id], {name: 'Fresh'});
+  assert.equal(made.made, true);
+  assert.equal(made.folder.name, 'Fresh');
+  assert.deepEqual(made.pages.map((page) => page.id), [b.id, a.id]);
+  let stored = await records();
+  assert.ok(stored.every((page) => page.folderId === made.folder.id));
+  assert.equal(await fn('undoMove')(1, made), 2);
+  let fresh = (await folders()).find((f) => f.id === made.folder.id);
+  assert.ok(fresh.deletedAt, 'empty and unchanged: taken away');
+  stored = await records();
+  assert.equal(byUrl(stored, '/pools/1').folderId, art.id);
+  assert.ok(!('folderId' in byUrl(stored, '/pools/2')));
+
+  // Renamed since, or holding a page that stayed: it stays.
+  const again = await fn('movePages')(1, [b.id], {name: 'Fresh'});
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await fn('renameFolder')(1, again.folder.id, 'Kept');
+  assert.equal(await fn('undoMove')(1, again), 1);
+  fresh = (await folders()).find((f) => f.id === again.folder.id);
+  assert.equal(fresh.deletedAt, null, 'renamed: kept');
+  const third = await fn('movePages')(1, [b.id, a.id], {name: 'Third'});
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await fn('updatePage')(1, a.id, {title: 'A, edited'});
+  assert.equal(await fn('undoMove')(1, third), 1);
+  fresh = (await folders()).find((f) => f.id === third.folder.id);
+  assert.equal(fresh.deletedAt, null, 'a page still in it: kept');
+
+  // Nothing to move: no folder made.
+  const none = await fn('movePages')(1, ['nowhere'], {name: 'Ghost'});
+  assert.equal(none.made, false);
+  assert.ok(!(await folders()).some((f) => f.name === 'Ghost'));
+});
+
 test('a move into a folder of another account, or a removed one, is refused',
     async () => {
       const {create, save, fn} = storage();

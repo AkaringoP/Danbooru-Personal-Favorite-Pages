@@ -7,6 +7,8 @@ import {
   SETTINGS_KEY,
   SORT_MODES,
   STORE_SETTINGS,
+  RECENT_FOLDERS_KEY,
+  RECENT_FOLDERS_MAX,
   SYNC_HINT_KEY,
   SYNC_INTERVAL_MS,
   SYNC_LEASE_MS,
@@ -368,5 +370,49 @@ export async function isSyncHintDismissed(userId: UserId): Promise<boolean> {
 export function dismissSyncHint(userId: UserId): Promise<void> {
   return withStore(STORE_SETTINGS, 'readwrite', async store => {
     await requestToPromise(store.put({key: hintKey(userId), value: true}));
+  });
+}
+
+const recentKey = (userId: UserId) => `${RECENT_FOLDERS_KEY}:${userId}`;
+
+/**
+ * @param userId
+ * @return The ids of the folders the account's pages last went into on
+ *     this browser, newest first (F.5d); ids of folders removed since are
+ *     left for the caller to pass over.
+ */
+export async function readRecentFolders(userId: UserId): Promise<string[]> {
+  const row = await withStore(STORE_SETTINGS, 'readonly', store =>
+    requestToPromise(store.get(recentKey(userId))),
+  );
+  const ids: unknown = row?.value;
+  return Array.isArray(ids)
+    ? ids
+        .filter((id): id is string => typeof id === 'string' && id !== '')
+        .slice(0, RECENT_FOLDERS_MAX)
+    : [];
+}
+
+/**
+ * Puts a folder first among the account's recent folders on this
+ * browser, keeping RECENT_FOLDERS_MAX.
+ * @param userId
+ * @param folderId
+ */
+export function noteRecentFolder(
+  userId: UserId,
+  folderId: string,
+): Promise<void> {
+  return withStore(STORE_SETTINGS, 'readwrite', async store => {
+    const row = await requestToPromise(store.get(recentKey(userId)));
+    const ids: unknown[] = Array.isArray(row?.value) ? row.value : [];
+    const value = [
+      folderId,
+      ...ids.filter(
+        (id): id is string =>
+          typeof id === 'string' && id !== '' && id !== folderId,
+      ),
+    ].slice(0, RECENT_FOLDERS_MAX);
+    await requestToPromise(store.put({key: recentKey(userId), value}));
   });
 }

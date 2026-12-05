@@ -9,8 +9,16 @@ import {
   WATCH_LIMIT,
 } from '../../config';
 import type {SortMode} from '../../config';
+import {byId, isActiveFolder, resolveFolder} from '../../model/folder';
+import type {ActiveFolder} from '../../model/folder';
 import {openableUrl} from '../../model/latest';
-import {filterPages, sortPages, splitWatched} from '../../model/order';
+import {
+  filterPages,
+  listOrder,
+  sortFolders,
+  sortPages,
+  splitWatched,
+} from '../../model/order';
 import {isPinned, isWatched} from '../../model/record';
 import type {ActiveRecord} from '../../model/record';
 import {classify, toSitePath} from '../../model/url';
@@ -18,8 +26,10 @@ import type {ListRead, PageState} from '../../model/page-state';
 import {describeStatus} from '../../model/status';
 import type {User} from '../../model/user';
 import {isLastingProblem, watchedNoun, watchProblem} from '../../model/watch';
+import {listAllFolders, setFolderPinned} from '../../storage/folders';
 import {listPageStates} from '../../storage/page-state';
 import {listPages, setPagePinned} from '../../storage/pages';
+import {readRecentFolders} from '../../storage/settings';
 import {describeError, isMobileLayout, makeElement} from '../../ui/dom';
 import {makeIcon} from '../../ui/icons';
 import {makeNewChip, makeStatusChips, makeUncheckedChip} from '../../ui/status';
@@ -36,23 +46,42 @@ import {
   toggleWatch,
 } from '../watch-view';
 import {wikiPageUrl} from '../wiki-alias';
-import {listPageHref, pageNumberFromUrl} from './address';
+import {
+  folderFromUrl,
+  folderHref,
+  listPageHref,
+  pageNumberFromUrl,
+} from './address';
 import {createRowDrag} from './drag';
+import type {DropTarget} from './drop';
 import {movePage, placeMove} from './move';
 import type {MoveRequest} from './move';
 import {makePager} from './pager';
 import {createRowMenu, moveActions} from './row-menu';
+import {
+  movePagesShown,
+  moveToFolder,
+  removeFolderAsked,
+  renameFolderAsked,
+} from '../folder-actions';
 import type {RowAction} from './row-menu';
 import {createSelection} from './selection';
 import {
   pageSize,
   canMoveRows,
   createListState,
+  currentFolder,
+  FOLDER_ROW,
+  folderOfPage,
   hasNews,
+  isFolderEntry,
+  layerOrder,
+  layerPages,
   pageOffset,
   statusOf,
   tableRows,
 } from './state';
+import type {ListEntry} from './state';
 
 /**
  * @param ms
@@ -117,7 +146,11 @@ export function createListView(
 ): ListView {
   const state = createListState(user);
   const selection = createSelection(state);
-  const drag = createRowDrag(state, commitMove);
+  const drag = createRowDrag(state, {
+    commit: commitMove,
+    carried: id => selection.carried(id),
+    drop: (ids, target) => void dropPages(ids, target),
+  });
   const rowMenu = createRowMenu();
 
   const sortSelect = makeElement(
@@ -200,6 +233,16 @@ export function createListView(
     },
   });
   const newCount = makeElement('span', {className: 'pfp-new-count'});
+  // Feature F (F-10): at the top of the list, only the pages in no folder.
+  const unfiledBox = makeElement('input', {
+    type: 'checkbox',
+    id: 'pfp-unfiled-only',
+    onchange: () => {
+      state.unfiledOnly = unfiledBox.checked;
+      resetPage();
+    },
+  });
+  const unfiledCount = makeElement('span', {className: 'pfp-unfiled-count'});
   /**
    * A filter chip: its checkbox, unseen but in the tab order, then what
    * shows, a tick when on and the count.
@@ -226,20 +269,25 @@ export function createListView(
     ]);
   let filterTimer: ReturnType<typeof setTimeout> | undefined;
   /**
-   * The pages in the order shown, kept until the list or the order
-   * changes: sorting 10,000 pages on every key of the filter was most of
-   * its cost (final review R36).
+   * The rows in the order shown, before the filter, kept until the list,
+   * the order or the part on view changes: sorting 10,000 pages on every
+   * key of the filter was most of its cost (final review R36).
    */
   let sorted: {
     pages: readonly ActiveRecord[];
-    mode: string;
-    dir: string;
-    list: ActiveRecord[];
+    folders: ReadonlyMap<string, unknown>;
+    key: string;
+    list: ListEntry[];
   } | null = null;
-  const sortedPages = (): ActiveRecord[] => {
-    const {pages, mode, dir} = state;
-    if (sorted?.pages !== pages || sorted.mode !== mode || sorted.dir !== dir) {
-      sorted = {pages, mode, dir, list: sortPages(pages, mode, dir)};
+  const sortedEntries = (across: boolean): ListEntry[] => {
+    const {pages, folders, mode, dir} = state;
+    const key = [mode, dir, state.folderId, state.unfiledOnly, across].join();
+    if (
+      sorted?.pages !== pages ||
+      sorted.folders !== folders ||
+      sorted.key !== key
+    ) {
+      sorted = {pages, folders, key, list: arrange(across)};
     }
     return sorted.list;
   };
@@ -273,8 +321,23 @@ export function createListView(
     notice.hidden = false;
   }
 
+  // "Favorite Pages", or in a folder the path to it (F-5): its first
+  // part goes back to the top of the list.
+  const heading = makeElement('h1', {
+    className: 'pfp-page-heading',
+    tabindex: -1,
+    text: 'Favorite Pages',
+  });
+  const unfiledChip = filterChip(
+    'pfp-unfiled-only',
+    unfiledBox,
+    'Unfiled',
+    unfiledCount,
+    'Only the pages in no folder',
+  );
+
   const element = makeElement('div', {className: 'pfp-page'}, [
-    makeElement('h1', {text: 'Favorite Pages'}),
+    heading,
     makeElement('p', {
       className: 'pfp-page-owner',
       text: `Saved by ${user.name}`,
@@ -324,6 +387,7 @@ export function createListView(
             staleCount,
             'Only the pages that need a look',
           ),
+          unfiledChip,
         ],
       ),
     ]),
@@ -331,6 +395,7 @@ export function createListView(
     selection.summary,
     selection.banner,
     state.content,
+    drag.status,
   ]);
 
   /** Back to the first page after the sort or filter changed. */
@@ -352,8 +417,45 @@ export function createListView(
     window.scrollTo(0, 0);
   }
 
+  /**
+   * Into a folder, or back to the top of the list (F-5): a history step,
+   * as a page of Danbooru's own, at its first list page, with the filter
+   * and the filter chips cleared; the order stays.
+   * @param folderId null for the top of the list.
+   */
+  function goToFolder(folderId: string | null) {
+    showFolder(folderId, 1);
+    history.pushState(null, '', folderHref(folderId));
+    if (!drag.isMoving()) render();
+    window.scrollTo(0, 0);
+    // Where the keyboard and a screen reader start again.
+    heading.focus({preventScroll: true});
+  }
+
+  /**
+   * @param folderId
+   * @param pageNumber
+   */
+  function showFolder(folderId: string | null, pageNumber: number) {
+    state.folderId = folderId;
+    state.pageNumber = pageNumber;
+    clearTimeout(filterTimer);
+    filterInput.value = '';
+    state.query = '';
+    for (const box of [staleBox, newBox, unfiledBox]) box.checked = false;
+    state.staleOnly = false;
+    state.newOnly = false;
+    state.unfiledOnly = false;
+  }
+
   function showPageFromUrl() {
     const next = pageNumberFromUrl();
+    const folderId = folderFromUrl();
+    if (folderId !== state.folderId) {
+      showFolder(folderId, next);
+      if (!drag.isMoving()) render();
+      return;
+    }
     // Back from the phone drawer's own history entry (Resolved 46) keeps
     // the address, and the list as it is.
     if (next === state.pageNumber) return;
@@ -375,22 +477,37 @@ export function createListView(
 
   async function load() {
     try {
-      const [pages, states, artistNames] = await Promise.all([
+      const [pages, folders, states, artistNames, recent] = await Promise.all([
         listPages(user.id),
+        listAllFolders(user.id),
         // The list is still worth showing without them.
         listPageStates(user.id).catch(err => {
           console.warn(LOG_PREFIX, 'page states unavailable', err);
           return new Map<string, PageState>();
         }),
         cachedArtistNames(user.id),
+        // A drag's strip takes the list's order without them.
+        readRecentFolders(user.id).catch(err => {
+          console.warn(LOG_PREFIX, 'recent folders unavailable', err);
+          return [];
+        }),
       ]);
       state.pages = pages;
+      state.folders = byId(folders);
+      state.liveFolders = folders.filter(isActiveFolder);
+      state.pageFolders = new Map(
+        pages.map(page => [
+          page.id,
+          resolveFolder(state.folders, page.folderId),
+        ]),
+      );
       state.statuses = new Map(
         [...states].map(([id, pageState]) => [id, describeStatus(pageState)]),
       );
       state.pageStates = states;
       state.unchecked = new Set(splitWatched(pages).over.map(page => page.id));
       state.artistNames = artistNames;
+      state.recentFolders = recent;
     } catch (err) {
       console.error(LOG_PREFIX, err);
       state.content.replaceChildren(
@@ -405,23 +522,174 @@ export function createListView(
     if (!drag.isMoving()) render();
   }
 
+  /**
+   * The rows of the part on view in the order picked, before the filter
+   * (F-5): in a folder its pages; at the top the folders and the pages in
+   * no folder, one custom order or the folders first in any other, as a
+   * file manager lists them; across folders (a filter at the top) every
+   * page, or with Unfiled the pages in no folder.
+   * @param across
+   */
+  function arrange(across: boolean): ListEntry[] {
+    const {mode, dir} = state;
+    if (state.folderId !== null) return sortPages(layerPages(state), mode, dir);
+    if (across || state.unfiledOnly) {
+      const pages = state.unfiledOnly ? layerPages(state) : state.pages;
+      return mode === 'custom'
+        ? listOrder(pages, state.folders)
+        : sortPages(pages, mode, dir);
+    }
+    if (mode === 'custom') return layerOrder(state);
+    return [
+      ...sortFolders(state.liveFolders, mode, dir),
+      ...sortPages(layerPages(state), mode, dir),
+    ];
+  }
+
+  /**
+   * The heading: "Favorite Pages", or in a folder the path to it, whose
+   * first part goes back to the top (F-5). The tab says where it is too.
+   * @param folder
+   */
+  function showHeading(folder: ActiveFolder | undefined) {
+    document.title = folder
+      ? `${folder.name} | Favorite Pages | Danbooru`
+      : 'Favorite Pages | Danbooru';
+    if (!folder) {
+      heading.replaceChildren('Favorite Pages');
+      return;
+    }
+    const first = Array.from(folder.name)[0] ?? '';
+    heading.replaceChildren(
+      makeElement('a', {
+        className: 'pfp-path-top',
+        href: folderHref(null),
+        text: 'Favorite Pages',
+        onclick: (event: MouseEvent) => followInPage(event, null),
+      }),
+      makeElement('span', {
+        className: 'pfp-path-separator',
+        'aria-hidden': 'true',
+        text: '›',
+      }),
+      makeElement('span', {className: 'pfp-path-folder'}, [
+        // The icon keeps to the name's first character, so it never ends a
+        // line alone; the rest of the name breaks as text does, a name in
+        // a script without spaces too.
+        makeElement('span', {className: 'pfp-path-lead'}, [
+          makeIcon('folder'),
+          first,
+        ]),
+        folder.name.slice(first.length),
+      ]),
+    );
+  }
+
+  /**
+   * A plain click on a link to a folder or to the top shows it in this
+   * page; one that opens a tab or a window is left to the browser.
+   * @param event
+   * @param folderId
+   */
+  function followInPage(event: MouseEvent, folderId: string | null) {
+    if (
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    goToFolder(folderId);
+  }
+
+  /**
+   * @param pages
+   * @param what
+   * @return The count of the pages that pass, in English digits.
+   */
+  function countWhere(
+    pages: readonly ActiveRecord[],
+    what: (page: ActiveRecord) => boolean,
+  ): string {
+    return pages.filter(what).length.toLocaleString('en');
+  }
+
+  /**
+   * The count line: "saved pages", as everywhere; the paginator's are
+   * "list pages" (final review R51). At the top it names the folders too,
+   * and a filter there says it looked in all of them (F-5); in a folder
+   * the heading names it, which a long name would only repeat here.
+   * @param folder The folder on view.
+   * @param matches
+   */
+  function countText(
+    folder: ActiveFolder | undefined,
+    matches: readonly ListEntry[],
+  ): string {
+    const found = matches.filter(entry => !isFolderEntry(entry)).length;
+    const of = (all: number) =>
+      found === all
+        ? countOf(all, 'saved page')
+        : `${found.toLocaleString('en')} of ${countOf(all, 'saved page')}`;
+    if (folder) return of(layerPages(state).length);
+    const folders = state.liveFolders.length;
+    if (state.query.trim() || state.staleOnly || state.newOnly) {
+      const where = !folders
+        ? ''
+        : state.unfiledOnly
+          ? ', in no folder'
+          : ', in all folders';
+      return of(state.pages.length) + where;
+    }
+    if (state.unfiledOnly) return `${of(state.pages.length)}, in no folder`;
+    return folders
+      ? `${countOf(folders, 'folder')}, ${countOf(found, 'saved page')}`
+      : of(state.pages.length);
+  }
+
   function render() {
     // The rows it belongs to are about to be replaced.
     rowMenu.close();
+    // A folder gone meanwhile (removed here or elsewhere): the one a sync
+    // merged it into, or the top of the list.
+    if (state.loaded && state.folderId !== null && !currentFolder(state)) {
+      const live = resolveFolder(state.folders, state.folderId);
+      state.folderId = live;
+      state.pageNumber = 1;
+      history.replaceState(history.state, '', folderHref(live));
+      if (live === null) showToast('That folder is not there any more.');
+    }
+    const folder = currentFolder(state);
+    showHeading(folder);
     const draggable = canMoveRows(state);
     const isStale = (page: ActiveRecord) => statusOf(state, page.id).stale;
-    const filtered = filterPages(sortedPages(), state.query);
     const isNew = (page: ActiveRecord) => hasNews(state, page);
-    const matches = filtered.filter(
-      page =>
-        (!state.staleOnly || isStale(page)) && (!state.newOnly || isNew(page)),
+    // At the top, a filter looks in every folder (F-5).
+    const filtering = Boolean(
+      state.query.trim() || state.staleOnly || state.newOnly,
     );
-    staleCount.textContent = state.pages
-      .filter(isStale)
-      .length.toLocaleString('en');
-    newCount.textContent = state.pages
-      .filter(isNew)
-      .length.toLocaleString('en');
+    const across = state.folderId === null && filtering;
+    const arranged = sortedEntries(across);
+    const matches = filtering
+      ? filterPages(arranged as ActiveRecord[], state.query).filter(
+          page =>
+            (!state.staleOnly || isStale(page)) &&
+            (!state.newOnly || isNew(page)),
+        )
+      : arranged;
+    // The chips count what they would show from here.
+    const scope = folder ? layerPages(state) : state.pages;
+    staleCount.textContent = countWhere(scope, isStale);
+    newCount.textContent = countWhere(scope, isNew);
+    // Only at the top, and only once there are folders (F-10).
+    unfiledChip.hidden = folder !== undefined || !state.liveFolders.length;
+    unfiledCount.textContent = countWhere(
+      state.pages,
+      page => folderOfPage(state, page) === null,
+    );
     const size = pageSize();
     const lastPage = Math.max(1, Math.ceil(matches.length / size));
     // Past the end (an old address, or rows removed meanwhile): show the
@@ -440,27 +708,25 @@ export function createListView(
       'aria-label',
       state.dir === 'asc' ? 'Ascending order' : 'Descending order',
     );
-    // "saved pages", as everywhere; the paginator's are "list pages"
-    // (final review R51).
-    const total = countOf(state.pages.length, 'saved page');
+    const pageIds = (entries: readonly ListEntry[]) =>
+      entries.filter(entry => !isFolderEntry(entry)).map(entry => entry.id);
     selection.setMatches(
-      matches.length === state.pages.length
-        ? total
-        : `${matches.length.toLocaleString('en')} of ${total}`,
-      matches.map(page => page.id),
-      shown.map(page => page.id),
+      countText(folder, matches),
+      pageIds(matches),
+      pageIds(shown),
     );
 
     if (!shown.length) {
-      const offered = state.pages.length
-        ? []
-        : actions.filter(action => action.whenEmpty);
+      const empty = !state.pages.length && !state.liveFolders.length;
+      const offered = empty ? actions.filter(action => action.whenEmpty) : [];
       state.content.replaceChildren(
         makeElement('p', {
           className: 'pfp-page-message',
-          text: state.pages.length
-            ? 'No pages match the filter.'
-            : emptyListMessage(),
+          text: empty
+            ? emptyListMessage()
+            : filtering || state.unfiledOnly
+              ? 'No pages match the filter.'
+              : 'No pages in this folder yet.',
         }),
         // Something to do from here (final review R43).
         ...(offered.length
@@ -481,7 +747,11 @@ export function createListView(
     const tbody = makeElement(
       'tbody',
       {},
-      shown.map(page => makeRow(page, draggable)),
+      shown.map(entry =>
+        isFolderEntry(entry)
+          ? makeFolderRow(entry, draggable)
+          : makeRow(entry, draggable, across),
+      ),
     );
     const tableClass = draggable
       ? 'pfp-table pfp-table-draggable'
@@ -540,8 +810,19 @@ export function createListView(
   /**
    * @param page
    * @param draggable
+   * @param across Listed with pages of other folders: its folder's name
+   *     goes before its address (F-5).
    */
-  function makeRow(page: ActiveRecord, draggable: boolean): HTMLElement {
+  function makeRow(
+    page: ActiveRecord,
+    draggable: boolean,
+    across: boolean,
+  ): HTMLElement {
+    const folderId = across ? folderOfPage(state, page) : null;
+    const folder =
+      folderId === null
+        ? undefined
+        : state.liveFolders.find(each => each.id === folderId);
     const status = statusOf(state, page.id);
     const row = makeElement('tr', {
       className: [
@@ -575,10 +856,22 @@ export function createListView(
           button => rowMenu.toggle(button, () => aliasActions(page, true)),
           watchChips(page),
         ),
-        makeElement('span', {
-          className: 'pfp-row-url',
-          text: toSitePath(page.url),
-        }),
+        makeElement('span', {className: 'pfp-row-url'}, [
+          folder
+            ? makeElement(
+                'a',
+                {
+                  className: 'pfp-row-folder',
+                  href: folderHref(folder.id),
+                  title: `In the folder ${folder.name}`,
+                  onclick: (event: MouseEvent) =>
+                    followInPage(event, folder.id),
+                },
+                [makeIcon('folder'), folder.name],
+              )
+            : null,
+          toSitePath(page.url),
+        ]),
       ]),
       // The pin, ahead of the type: filled when pinned, a faint
       // outline offering it otherwise (Resolved 52).
@@ -664,16 +957,14 @@ export function createListView(
           },
           [makeIcon('remove')],
         ),
-        // Moves to other list pages, alongside the drag handle; on a
-        // phone also Edit and Remove, so it is always there, while ✎ ✕
-        // are hidden (Resolved 43).
+        // Move to folder… (F-11: whatever the order and the filter), the
+        // moves to other list pages alongside the drag handle, and on a
+        // phone Edit and Remove, while ✎ ✕ are hidden (Resolved 43).
         makeElement(
           'button',
           {
             type: 'button',
-            className: draggable
-              ? 'pfp-icon-button pfp-row-menu-button'
-              : 'pfp-icon-button pfp-row-menu-button pfp-phone-only',
+            className: 'pfp-icon-button pfp-row-menu-button',
             title: 'More actions',
             'aria-label': `More actions for "${page.title}"`,
             'aria-haspopup': 'menu',
@@ -696,15 +987,154 @@ export function createListView(
   }
 
   /**
-   * The pin button: pins or unpins, then the list re-reads, so the row
-   * moves to where the pinned pages and the rest meet (Resolved 52).
-   * @param page
+   * A folder's row at the top of the list (F-5): its name, which opens
+   * it, how many pages it holds and how many of them show NEW or need a
+   * look; its pin, its type and when it was made. No tick: a folder is not
+   * selected, its pages are, from inside it (F-16).
+   * @param folder
+   * @param draggable
    */
-  async function togglePin(page: ActiveRecord): Promise<void> {
+  function makeFolderRow(folder: ActiveFolder, draggable: boolean) {
+    const pages = state.pages.filter(
+      page => folderOfPage(state, page) === folder.id,
+    );
+    const fresh = pages.filter(page => hasNews(state, page)).length;
+    const stale = pages.filter(page => statusOf(state, page.id).stale).length;
+    const row = makeElement('tr', {
+      className: [
+        'pfp-row',
+        FOLDER_ROW,
+        isPinned(folder) ? 'pfp-row-pinned' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      'data-id': folder.id,
+      // As a page's row (Firefox on Android's retargeted taps).
+      onclick: () => {},
+    });
+    const counts = [
+      countOf(pages.length, 'page'),
+      fresh
+        ? makeElement('span', {
+            className: 'pfp-status pfp-status-new',
+            title: `${countOf(fresh, 'page')} in it marked NEW`,
+            text: `${fresh.toLocaleString('en')} NEW`,
+          })
+        : null,
+      stale
+        ? makeElement('span', {
+            className: 'pfp-status pfp-folder-stale',
+            title: `${countOf(stale, 'page')} in it that need a look`,
+            text: `${stale.toLocaleString('en')} stale`,
+          })
+        : null,
+    ];
+    row.append(
+      makeElement('td', {className: 'pfp-col-select'}),
+      makeElement('td', {className: 'pfp-col-title'}, [
+        makeElement(
+          'a',
+          {
+            className: 'pfp-folder-link',
+            href: folderHref(folder.id),
+            title: folder.name,
+            onclick: (event: MouseEvent) => followInPage(event, folder.id),
+          },
+          [makeIcon('folder'), makeElement('span', {text: folder.name})],
+        ),
+        makeElement('span', {className: 'pfp-folder-count'}, counts),
+      ]),
+      makeElement('td', {className: 'pfp-col-pin'}, [
+        makeElement(
+          'button',
+          {
+            type: 'button',
+            className: 'pfp-icon-button pfp-pin',
+            title: isPinned(folder) ? 'Unpin' : 'Pin to top',
+            'aria-label': isPinned(folder)
+              ? `Unpin the folder "${folder.name}"`
+              : `Pin the folder "${folder.name}" to top`,
+            'aria-pressed': String(isPinned(folder)),
+            onclick: () => togglePin(folder),
+          },
+          [makeIcon('pin')],
+        ),
+      ]),
+      makeElement('td', {className: 'pfp-col-watch'}),
+      makeElement('td', {className: 'pfp-col-type'}, [
+        makeElement('span', {className: 'pfp-chip', text: 'folder'}),
+      ]),
+      makeElement('td', {className: 'pfp-col-memo'}),
+      makeElement('td', {className: 'pfp-col-added'}, [
+        makeDate(folder.createdAt),
+      ]),
+      makeElement('td', {className: 'pfp-col-actions'}, [
+        makeElement(
+          'button',
+          {
+            type: 'button',
+            className: 'pfp-icon-button pfp-edit',
+            title: 'Rename',
+            'aria-label': `Rename the folder "${folder.name}"`,
+            onclick: () => void renameFolderAsked(user.id, folder),
+          },
+          [makeIcon('edit')],
+        ),
+        makeElement(
+          'button',
+          {
+            type: 'button',
+            className: 'pfp-icon-button pfp-remove',
+            title: 'Remove',
+            'aria-label': `Remove the folder "${folder.name}"`,
+            onclick: () =>
+              void removeFolderAsked(user.id, folder, pages.length),
+          },
+          [makeIcon('remove')],
+        ),
+        // As a page's: the moves, and on a phone Rename and Remove.
+        makeElement(
+          'button',
+          {
+            type: 'button',
+            className: draggable
+              ? 'pfp-icon-button pfp-row-menu-button'
+              : 'pfp-icon-button pfp-row-menu-button pfp-phone-only',
+            title: 'More actions',
+            'aria-label': `More actions for the folder "${folder.name}"`,
+            'aria-haspopup': 'menu',
+            'aria-expanded': 'false',
+            onclick: (event: Event) =>
+              rowMenu.toggle(event.currentTarget as HTMLElement, () =>
+                folderMenuActions(folder.id),
+              ),
+          },
+          [makeIcon('more')],
+        ),
+      ]),
+      draggable
+        ? makeElement('td', {className: 'pfp-col-handle'}, [
+            drag.makeHandle(row, folder.name),
+          ])
+        : '',
+    );
+    return row;
+  }
+
+  /**
+   * The pin button: pins or unpins, then the list re-reads, so the row
+   * moves to where the pinned entries and the rest meet (Resolved 52).
+   * @param entry A page, or a folder at the top of the list (F-5).
+   */
+  async function togglePin(entry: ListEntry): Promise<void> {
     if (drag.isMoving() || state.committing) return;
-    const pinned = !isPinned(page);
+    const pinned = !isPinned(entry);
     try {
-      await setPagePinned(user.id, page.id, pinned);
+      if (isFolderEntry(entry)) {
+        await setFolderPinned(user.id, entry.id, pinned);
+      } else {
+        await setPagePinned(user.id, entry.id, pinned);
+      }
       showToast(pinned ? 'Pinned to the top.' : 'Unpinned.');
     } catch (err) {
       console.error(LOG_PREFIX, err);
@@ -714,7 +1144,7 @@ export function createListView(
     await reload();
     // The row was redrawn: keep the keyboard on its pin.
     const row = tableRows(state).find(
-      candidate => candidate.dataset.id === page.id,
+      candidate => candidate.dataset.id === entry.id,
     );
     const pinButton = row && row.querySelector<HTMLElement>('.pfp-pin');
     if (pinButton && document.activeElement === document.body) {
@@ -852,7 +1282,8 @@ export function createListView(
     state.committing = true;
     let saved = true;
     try {
-      const place = placeMove(sortPages(state.pages, 'custom', 'asc'), request);
+      // In the part on view: a folder, or the top of the list (F-5).
+      const place = placeMove(layerOrder(state), request);
       if (place) {
         await movePage(user.id, place.group, place.from, place.to);
       } else {
@@ -870,6 +1301,46 @@ export function createListView(
       state.committing = false;
     }
     return saved;
+  }
+
+  /**
+   * Pages dropped on a folder, a chip of the strip or the path's top
+   * (F.5d): they move there, the toast says so with Undo, and the list is
+   * read again, which also brings back rows a failed move hid. Several
+   * pages are the selection's, which a move clears (as Move to folder…
+   * does). Other folder… asks where first.
+   * @param ids
+   * @param target
+   */
+  async function dropPages(ids: string[], target: DropTarget) {
+    if (state.committing) {
+      // Another move is being saved: the hidden rows come back.
+      void reload();
+      return;
+    }
+    const several = ids.length > 1;
+    if ('other' in target) {
+      const page = state.pages.find(each => each.id === ids[0]);
+      const moved = await moveToFolder({
+        userId: user.id,
+        ids,
+        folders: [...state.folders.values()],
+        // They are all in the part on view.
+        from: state.folderId,
+        what: !several && page ? page.title : countOf(ids.length, 'saved page'),
+      });
+      if (moved && several) selection.clear();
+      return;
+    }
+    state.committing = true;
+    try {
+      const moved = await movePagesShown(user.id, ids, target.folder);
+      if (moved && several) selection.clear();
+      // A move told every view (notifyPagesChanged): this one is reading.
+      await (moved ? reloading : reload());
+    } finally {
+      state.committing = false;
+    }
   }
 
   /**
@@ -907,9 +1378,74 @@ export function createListView(
           },
         ]
       : [];
+    const folderAction: RowAction = {
+      label: 'Move to folder…',
+      enabled: true,
+      run: () => {
+        rowMenu.close({restoreFocus: true});
+        void moveToFolder({
+          userId: user.id,
+          ids: [page.id],
+          folders: [...state.folders.values()],
+          from: folderOfPage(state, page),
+          what: page.title,
+        });
+      },
+    };
     const moves = canMoveRows(state) ? moveActions(state, id, sendRow) : [];
     // Remove is there already on a phone.
-    const groups = [aliasActions(page, !rowActions.length), rowActions, moves];
+    const groups = [
+      aliasActions(page, !rowActions.length),
+      rowActions,
+      [folderAction],
+      moves,
+    ];
+    return joinGroups(groups);
+  }
+
+  /**
+   * The actions of a folder row's ⋯ menu (F-5): on a phone Rename and
+   * Remove first, as a page's Edit and Remove; then the moves.
+   * @param id The folder's id.
+   */
+  function folderMenuActions(id: string): Array<RowAction | null> {
+    if (drag.isMoving() || state.committing) return [];
+    const folder = state.liveFolders.find(each => each.id === id);
+    if (!folder) return [];
+    const held = state.pages.filter(
+      page => folderOfPage(state, page) === id,
+    ).length;
+    const rowActions = isMobileLayout()
+      ? [
+          {
+            label: 'Rename',
+            enabled: true,
+            run: () => {
+              rowMenu.close({restoreFocus: true});
+              void renameFolderAsked(user.id, folder);
+            },
+          },
+          {
+            label: 'Remove',
+            enabled: true,
+            run: () => {
+              rowMenu.close({restoreFocus: true});
+              void removeFolderAsked(user.id, folder, held);
+            },
+          },
+        ]
+      : [];
+    const moves = canMoveRows(state) ? moveActions(state, id, sendRow) : [];
+    return joinGroups([rowActions, moves]);
+  }
+
+  /**
+   * @param groups
+   * @return The groups that have actions, a separator between each two.
+   */
+  function joinGroups(
+    groups: Array<Array<RowAction | null>>,
+  ): Array<RowAction | null> {
     return groups
       .filter(group => group.length)
       .flatMap((group, i) => (i ? [null, ...group] : group));

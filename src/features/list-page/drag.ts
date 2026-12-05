@@ -1,11 +1,25 @@
 // Moving list rows with the pointer (task L; PLAN D8-2, D8-3, Resolved
-// 22, 59).
+// 22, 59), and dropping pages on folders (feature F, F.5d).
 import {SWIPE_START_PX} from '../../config';
-import {makeElement, prefersReducedMotion} from '../../ui/dom';
+import {foldersInOrder} from '../../model/folder';
+import {isMobileLayout, makeElement, prefersReducedMotion} from '../../ui/dom';
 import {makeIcon} from '../../ui/icons';
+import {countOf} from '../../ui/text';
+import {
+  DROP_CANDIDATE,
+  type DropTarget,
+  fitStrip,
+  makePill,
+  makeStrip,
+  markTarget,
+  setPillWhere,
+  STRIP_CHIPS_MAX,
+  stripFolders,
+  zoneOf,
+} from './drop';
 import {moveRequest} from './move';
 import type {MoveRequest} from './move';
-import {tableRows} from './state';
+import {FOLDER_ROW, tableRows} from './state';
 import type {ListState} from './state';
 
 /** Distance from the viewport edge that scrolls the page while dragging. */
@@ -19,6 +33,16 @@ const DRAG_SCROLL_PX = 12;
 const DRAG_HOLD_MS = 250;
 /** A little longer than the 150ms slide transition in styles.css. */
 const SETTLE_MS = 170;
+/** How far the pill sits from a mouse pointer, right and down (F-20). */
+const PILL_MOUSE_X = 16;
+const PILL_MOUSE_Y = 8;
+/** How far it sits above a finger, which would hide it (F-20). */
+const PILL_FINGER_GAP = 16;
+/** The pill keeps this far from the window's edges: its stack and count
+ * stand out of it by 9px (styles.css). */
+const PILL_MARGIN = 12;
+/** The other pages carried fly to the pill (F-20; none with less motion). */
+const GATHER_MS = 200;
 
 /** A row being moved: where every row sits, and where this one goes. */
 interface MoveStart {
@@ -30,13 +54,56 @@ interface MoveStart {
   max: number;
 }
 
+/** Somewhere pages can be dropped, and what a drop there does. */
+interface Aim {
+  element: HTMLElement;
+  drop: DropTarget;
+  /** Said in the pill and to screen readers. */
+  where: string;
+}
+
+/** What the drag is over now: an Aim, marked. */
+interface Target extends Aim {
+  unmark: () => void;
+}
+
 /** A row lifted by the pointer (see startDrag). */
 interface Move extends MoveStart {
   dragging: boolean;
   pointerId: number;
+  /** A mouse; otherwise a finger or a pen, which the pill keeps above. */
+  mouse: boolean;
   startY: number;
+  x: number;
   y: number;
   frame: number;
+  /** The pages it carries: the row's, or the selection's (F-17). */
+  ids: string[];
+  /** Folders can take it: a page's row, while the account has folders. */
+  filing: boolean;
+  /** Several pages: into a folder only, never between rows (F-17). */
+  several: boolean;
+  /** What it may drop on besides the strip's chips (DROP_CANDIDATE). */
+  candidates: HTMLElement[];
+  /** The other rows on view it carries, faded while it moves. */
+  carriedRows: HTMLElement[];
+  target: Target | null;
+  pill: HTMLElement | null;
+  strip: HTMLElement | null;
+}
+
+/** What the drag asks of the list. */
+export interface DragHooks {
+  /** Saves a move in the list, named by ids. */
+  commit(request: MoveRequest): Promise<boolean>;
+  /**
+   * @param id A page's id.
+   * @return The pages its ≡ carries, in the list's order: the selection
+   *     when it holds this page and others (F-17), else this page.
+   */
+  carried(id: string): string[];
+  /** Moves pages dropped on a folder, or asks where with the picker. */
+  drop(ids: string[], target: DropTarget): void;
 }
 
 /** The pointer drag of the list's rows. */
@@ -45,19 +112,25 @@ export interface RowDrag {
   makeHandle(row: HTMLElement, title: string): HTMLElement;
   /** Whether a row is lifted or settling: no redraw meanwhile. */
   isMoving(): boolean;
+  /** Where a drag of pages tells screen readers what it does. */
+  status: HTMLElement;
 }
 
 /**
  * @param state
- * @param commit Saves a move, named by ids.
+ * @param hooks
  * @return The pointer drag of the list's rows.
  */
-export function createRowDrag(
-  state: ListState,
-  commit: (request: MoveRequest) => Promise<boolean>,
-): RowDrag {
+export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
   /** Row drag in progress; null when none. */
   let move: Move | null = null;
+  /** The rows' titles, from their handles. */
+  const titles = new WeakMap<HTMLElement, string>();
+  const status = makeElement('div', {
+    className: 'pfp-live',
+    role: 'status',
+    'aria-live': 'polite',
+  });
   /** A finger resting on ≡ until DRAG_HOLD_MS lifts its row; or null. */
   let hold: {
     pointerId: number;
@@ -72,6 +145,7 @@ export function createRowDrag(
    * @return The row's ≡.
    */
   function makeHandle(row: HTMLElement, title: string): HTMLElement {
+    titles.set(row, title);
     // Bars at the row's right end, next to ⋯ (Resolved 50), for dragging
     // only: out of the Tab order, as no key works on it (Resolved 59).
     const handle = makeElement(
@@ -148,9 +222,7 @@ export function createRowDrag(
   function layoutMove(move: MoveStart): number {
     const self = move.slots[move.from];
     move.slots.forEach((slot, i) => {
-      let shift = 0;
-      if (move.from < i && i <= move.to) shift = -self.height;
-      if (move.to <= i && i < move.from) shift = self.height;
+      const shift = shiftOf(move, i);
       if (i !== move.from) {
         slot.row.style.transform = shift ? `translateY(${shift}px)` : '';
       }
@@ -161,6 +233,18 @@ export function createRowDrag(
         ? target.top + target.height - self.height
         : target.top;
     return top - self.top;
+  }
+
+  /**
+   * @param move
+   * @param i A row's place.
+   * @return How far the row at `i` stands aside for the gap at `move.to`.
+   */
+  function shiftOf(move: MoveStart, i: number): number {
+    const {height} = move.slots[move.from];
+    if (move.from < i && i <= move.to) return -height;
+    if (move.to <= i && i < move.from) return height;
+    return 0;
   }
 
   /**
@@ -192,6 +276,7 @@ export function createRowDrag(
       'pfp-row-dragging',
       'pfp-row-settling',
       'pfp-row-lifted',
+      'pfp-row-placeholder',
     );
     if (move.to !== move.from && move.row.isConnected) {
       const rows = move.slots.map(({row}) => row);
@@ -222,7 +307,7 @@ export function createRowDrag(
     const handle = event.currentTarget as Element;
     if (event.pointerType === 'mouse') {
       event.preventDefault();
-      startDrag(row, handle, event.pointerId, event.clientY);
+      startDrag(row, handle, event.pointerId, event.clientX, event.clientY);
       return;
     }
     hold = {
@@ -230,9 +315,9 @@ export function createRowDrag(
       x: event.clientX,
       y: event.clientY,
       timer: setTimeout(() => {
-        const {pointerId, y} = hold!;
+        const {pointerId, x, y} = hold!;
         endHold();
-        startDrag(row, handle, pointerId, y);
+        startDrag(row, handle, pointerId, x, y, false);
         if (move && move.row === row) signalLift(row);
       }, DRAG_HOLD_MS),
     };
@@ -277,17 +362,22 @@ export function createRowDrag(
   }
 
   /**
-   * Lifts `row`. Drags stay within the list page shown.
+   * Lifts `row`. Drags stay within the list page shown; a page may also
+   * go into a folder (F-11).
    * @param row
    * @param handle Its ≡, which takes the pointer.
    * @param pointerId
-   * @param clientY Where the pointer is now.
+   * @param clientX Where the pointer is now.
+   * @param clientY
+   * @param mouse A mouse, not a finger or a pen.
    */
   function startDrag(
     row: HTMLElement,
     handle: Element,
     pointerId: number,
+    clientX: number,
     clientY: number,
+    mouse = true,
   ) {
     if (move || state.committing || !row.isConnected) return;
     try {
@@ -295,15 +385,32 @@ export function createRowDrag(
     } catch {
       // Not supported: the document listeners below still see the moves.
     }
+    // A folder never goes into another (F-3), and with no folder there is
+    // nowhere to drop: those drags only move a row in the list, as ever.
+    const filing =
+      !row.classList.contains(FOLDER_ROW) && state.liveFolders.length > 0;
+    const id = row.dataset.id!;
+    const ids = filing ? hooks.carried(id) : [id];
     // The fields Move adds to MoveStart are set right below.
     move = beginMove(row) as Move;
     Object.assign(move, {
       dragging: true,
       pointerId,
+      mouse,
       startY: clientY + window.scrollY,
+      x: clientX,
       y: clientY,
       frame: 0,
+      ids: ids.includes(id) ? ids : [id],
+      filing,
+      several: filing && ids.length > 1 && ids.includes(id),
+      candidates: [],
+      carriedRows: [],
+      target: null,
+      pill: null,
+      strip: null,
     });
+    if (filing) showDropLook(move!);
     document.addEventListener('pointermove', onDragMove);
     document.addEventListener('pointerup', onDragEnd);
     document.addEventListener('pointercancel', cancelDrag);
@@ -311,7 +418,281 @@ export function createRowDrag(
     move!.frame = requestAnimationFrame(autoScroll);
   }
 
+  // --- Dropping pages on folders (feature F, F.5d; F-11, F-17, F-20) ---
+  // A page's row lifted while the account has folders shows where it can
+  // go: the folders' rows (or, in a folder, the path's top) get a dashed
+  // ring, and a strip of folders slides in at the top of the window. Over
+  // a folder's row's middle half, a chip or the path's top, the row waits
+  // as a faded placeholder in its gap and a pill follows the pointer with
+  // where a drop goes; elsewhere one page moves in the list as ever.
+  // Several pages (the selection's) go into folders only: the pill, a
+  // stack with their count, follows the pointer from the start. Where the
+  // pointer is is worked out from the rows' places, not hit testing, so
+  // the slides and the transforms never get in the way.
+
+  /**
+   * Marks the folders, shows the strip, and for several pages the pill.
+   * @param move
+   */
+  function showDropLook(move: Move) {
+    move.candidates = tableRows(state).filter(candidate =>
+      candidate.classList.contains(FOLDER_ROW),
+    );
+    const top = pathTop();
+    if (top) move.candidates.push(top);
+    for (const candidate of move.candidates) {
+      candidate.classList.add(DROP_CANDIDATE);
+    }
+    const live = foldersInOrder(state.liveFolders);
+    const {chips, others} = stripFolders(
+      live,
+      state.recentFolders,
+      state.folderId,
+      STRIP_CHIPS_MAX,
+    );
+    move.strip = makeStrip({
+      chips,
+      others,
+      inFolder: state.folderId !== null,
+      recent: chips.some(folder => state.recentFolders.includes(folder.id)),
+    });
+    document.body.append(move.strip);
+    fitStrip(move.strip, isMobileLayout() ? 2 : 1);
+    const title = titles.get(move.row) ?? '';
+    move.pill = makePill(title, move.ids.length);
+    move.pill.hidden = true;
+    document.body.append(move.pill);
+    if (move.several) {
+      move.row.classList.add('pfp-row-placeholder');
+      const rows = tableRows(state);
+      move.carriedRows = rows.filter(
+        candidate =>
+          candidate !== move.row && move.ids.includes(candidate.dataset.id!),
+      );
+      for (const carried of move.carriedRows) {
+        carried.classList.add('pfp-row-carried');
+      }
+      showPill(move);
+      gather(move);
+      announce(
+        `Moving ${countOf(move.ids.length, 'saved page')}. ` +
+          'Drop them on a folder.',
+      );
+    } else {
+      announce(`Moving "${title}".`);
+    }
+  }
+
+  /** @return The path's top, which takes pages out of the folder on view. */
+  function pathTop(): HTMLElement | null {
+    if (state.folderId === null) return null;
+    return document.querySelector<HTMLElement>('.pfp-page .pfp-path-top');
+  }
+
+  /**
+   * @param move
+   * @return What the pointer is over that pages can be dropped on.
+   */
+  function aimAt(move: Move): Aim | null {
+    const {x, y} = move;
+    const inside = (rect: DOMRect) =>
+      x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    if (move.strip) {
+      for (const chip of move.strip.querySelectorAll<HTMLElement>(
+        '.pfp-drop-chip',
+      )) {
+        if (inside(chip.getBoundingClientRect())) return chipAim(chip);
+      }
+    }
+    for (const candidate of move.candidates) {
+      const rect = candidate.getBoundingClientRect();
+      if (!candidate.classList.contains(FOLDER_ROW)) {
+        if (inside(rect)) {
+          return {
+            element: candidate,
+            drop: {folder: null},
+            where: 'Move out to Unfiled',
+          };
+        }
+        continue;
+      }
+      if (x < rect.left || x > rect.right) continue;
+      // Where the row stands for the gap, not where its slide is now.
+      const i = move.slots.findIndex(slot => slot.row === candidate);
+      if (i < 0) continue;
+      const slot = move.slots[i];
+      const top = slot.top + shiftOf(move, i) - window.scrollY;
+      const over = move.several
+        ? y >= top && y < top + slot.height
+        : zoneOf(top, slot.height, y) === 'into';
+      if (over) {
+        const name = titles.get(candidate) ?? '';
+        return {
+          element: candidate,
+          drop: {folder: candidate.dataset.id!},
+          where: `Move into ${name}`,
+        };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * @param chip
+   * @return What a drop on a chip of the strip does.
+   */
+  function chipAim(chip: HTMLElement): Aim {
+    if (chip.dataset.other !== undefined) {
+      return {element: chip, drop: {other: true}, where: 'Pick a folder…'};
+    }
+    const folder = chip.dataset.folder || null;
+    const name = chip.querySelector('.pfp-drop-name')?.textContent ?? '';
+    return {
+      element: chip,
+      drop: {folder},
+      where: folder === null ? 'Move out to Unfiled' : `Move into ${name}`,
+    };
+  }
+
+  /**
+   * Marks what the pointer is over now, if it changed.
+   * @param move
+   * @param next
+   */
+  function aim(move: Move, next: Aim | null) {
+    if (move.target?.element === next?.element) return;
+    move.target?.unmark();
+    move.target = next ? {...next, unmark: markTarget(next.element)} : null;
+    move.row.classList.toggle(
+      'pfp-row-placeholder',
+      move.several || move.target !== null,
+    );
+    if (move.target || move.several) {
+      showPill(move);
+    } else if (move.pill) {
+      move.pill.hidden = true;
+    }
+    if (move.target) announce(move.target.where);
+  }
+
+  /**
+   * Shows the pill where the pointer is, saying where a drop goes.
+   * @param move
+   */
+  function showPill(move: Move) {
+    const pill = move.pill;
+    if (!pill) return;
+    setPillWhere(
+      pill,
+      move.target ? move.target.where : 'Drop on a folder',
+      move.target !== null,
+    );
+    pill.hidden = false;
+    placePill(move);
+  }
+
+  /**
+   * Beside a mouse pointer; above a finger, which would hide it (F-20).
+   * @param move
+   */
+  function placePill(move: Move) {
+    const pill = move.pill;
+    if (!pill || pill.hidden) return;
+    const width = pill.offsetWidth;
+    const height = pill.offsetHeight;
+    let left = move.mouse ? move.x + PILL_MOUSE_X : move.x - width / 2;
+    let top = move.mouse
+      ? move.y + PILL_MOUSE_Y
+      : move.y - height - PILL_FINGER_GAP;
+    left = Math.min(
+      Math.max(left, PILL_MARGIN),
+      window.innerWidth - width - PILL_MARGIN,
+    );
+    top = Math.min(
+      Math.max(top, PILL_MARGIN),
+      window.innerHeight - height - PILL_MARGIN,
+    );
+    pill.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+  }
+
+  /**
+   * The other pages carried fly from their rows to the pill (F-20, as
+   * Apple's and SortableJS's several-item drags gather); with less motion
+   * asked for, or no Web Animations, they only fade where they are.
+   * @param move
+   */
+  function gather(move: Move) {
+    const pill = move.pill;
+    if (!pill || prefersReducedMotion()) return;
+    const to = pill.getBoundingClientRect();
+    for (const row of move.carriedRows) {
+      const from = row.getBoundingClientRect();
+      const ghost = makeElement('div', {
+        className: 'pfp-drag-ghost',
+        'aria-hidden': 'true',
+        text: titles.get(row) ?? '',
+      });
+      Object.assign(ghost.style, {
+        left: `${from.left}px`,
+        top: `${from.top}px`,
+        width: `${from.width}px`,
+        height: `${from.height}px`,
+      });
+      if (typeof ghost.animate !== 'function') continue;
+      document.body.append(ghost);
+      const scale = from.width ? Math.min(1, to.width / from.width) : 1;
+      ghost.animate(
+        [
+          {transform: 'translate(0, 0) scale(1)', opacity: 0.9},
+          {
+            transform:
+              `translate(${to.left - from.left}px, ${to.top - from.top}px) ` +
+              `scale(${scale})`,
+            opacity: 0,
+          },
+        ],
+        {duration: GATHER_MS, easing: 'ease-in'},
+      ).onfinish = () => ghost.remove();
+    }
+  }
+
+  /**
+   * Takes the strip, the pill and the marks away.
+   * @param move
+   */
+  function hideDropLook(move: Move) {
+    move.target?.unmark();
+    move.target = null;
+    move.pill?.remove();
+    move.strip?.remove();
+    move.pill = null;
+    move.strip = null;
+    for (const candidate of move.candidates) {
+      candidate.classList.remove(DROP_CANDIDATE);
+    }
+    for (const carried of move.carriedRows) {
+      carried.classList.remove('pfp-row-carried');
+    }
+    move.row.classList.remove('pfp-row-placeholder');
+  }
+
+  /** @param text Said to screen readers (the live region's text). */
+  function announce(text: string) {
+    status.textContent = text;
+  }
+
   function trackPointer() {
+    if (move!.filing) {
+      aim(move!, aimAt(move!));
+      if (move!.several || move!.target) {
+        // Into a folder only: the gap stays, the row waits in it, and the
+        // pill follows the pointer.
+        const offset = layoutMove(move!);
+        move!.row.style.transform = offset ? `translateY(${offset}px)` : '';
+        placePill(move!);
+        return;
+      }
+    }
     const self = move!.slots[move!.from];
     const offset = move!.y + window.scrollY - move!.startY;
     const centre = self.top + self.height / 2 + offset;
@@ -332,13 +713,23 @@ export function createRowDrag(
 
   function onDragMove(event: PointerEvent) {
     if (!isDragEvent(event)) return;
+    move!.x = event.clientX;
     move!.y = event.clientY;
     trackPointer();
   }
 
   function autoScroll() {
     if (!move || !move.dragging) return;
-    if (move.y < DRAG_EDGE_PX) {
+    // With the strip at the top, the page scrolls up from below it, so a
+    // pointer on its way to a chip leaves the page where it is.
+    const strip = move.strip?.getBoundingClientRect();
+    const onStrip =
+      strip !== undefined &&
+      move.x >= strip.left &&
+      move.x <= strip.right &&
+      move.y <= strip.bottom;
+    const edge = (strip && strip.height ? strip.bottom : 0) + DRAG_EDGE_PX;
+    if (move.y < edge && !onStrip) {
       window.scrollBy(0, -DRAG_SCROLL_PX);
       trackPointer();
     } else if (move.y > window.innerHeight - DRAG_EDGE_PX) {
@@ -360,13 +751,33 @@ export function createRowDrag(
   function onDragEnd(event: PointerEvent) {
     if (!isDragEvent(event)) return;
     releasePointer();
-    const {from, to, slots} = move!;
+    const done = move!;
+    const {from, to, slots, target, ids, several} = done;
     // The rows as the user saw them: the list may have been read again
     // while this one was lifted (no redraw meanwhile).
-    const ids = slots.map(slot => slot.row.dataset.id!);
-    settleMove(move!, () => {
+    const order = slots.map(slot => slot.row.dataset.id!);
+    const carriedRows = done.carriedRows;
+    hideDropLook(done);
+    if (target && !('other' in target.drop)) {
+      // Into a folder: the rows leave at once, and the list is read again.
+      done.to = done.from;
+      finishMove(done);
+      for (const row of [done.row, ...carriedRows]) {
+        row.classList.add('pfp-row-gone');
+      }
       move = null;
-      if (from !== to) void commit(moveRequest(ids, from, to));
+      hooks.drop(ids, target.drop);
+      return;
+    }
+    // Other folder… asks where once the rows are home; several pages
+    // dropped between rows stay where they were (F-17).
+    if (target || several) done.to = done.from;
+    settleMove(done, () => {
+      move = null;
+      if (target) hooks.drop(ids, target.drop);
+      else if (from !== to && !several) {
+        void hooks.commit(moveRequest(order, from, to));
+      }
     });
   }
 
@@ -374,6 +785,10 @@ export function createRowDrag(
   function cancelDrag() {
     if (!move || !move.dragging) return;
     releasePointer();
+    if (move.filing) {
+      hideDropLook(move);
+      announce('Not moved.');
+    }
     move.to = move.from;
     settleMove(move, () => {
       move = null;
@@ -387,5 +802,5 @@ export function createRowDrag(
     cancelDrag();
   }
 
-  return {makeHandle, isMoving: () => move !== null};
+  return {makeHandle, isMoving: () => move !== null, status};
 }

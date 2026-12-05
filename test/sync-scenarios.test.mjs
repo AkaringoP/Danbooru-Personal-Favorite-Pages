@@ -851,3 +851,36 @@ test('a folder renamed here is written though the file changed meanwhile',
           ['Artists']);
       assert.equal(await rounds([one, two]), false);
     });
+
+test('two devices that each Add before they sync end with one Imported ' +
+    'folder holding both (F-14)', async () => {
+  const github = new FakeGitHub();
+  const one = open(github, browser());
+  const two = open(github, browser());
+  const share = (tag) => JSON.stringify({
+    schema_version: 1, exported_at: new Date().toISOString(),
+    user_name: 'noa', kind: 'share',
+    pages: [{url: `${SITE}/posts?tags=${tag}`, title: tag}],
+  });
+  for (const [device, tag] of [[one, 'from_one'], [two, 'from_two']]) {
+    const parsed = device.probe('parseImport')(share(tag), USER);
+    assert.equal(parsed.mode, 'add');
+    await device.probe('applyImport')(USER, parsed,
+        {includeMemos: false, skip: new Set()});
+  }
+  await connect(one);
+  await connect(two);
+  await sync(one);
+  assert.equal(await rounds([one, two]), false);
+  for (const device of [one, two]) {
+    const [folder, ...more] = plain(await device.probe('listFolders')(1));
+    assert.deepEqual([folder.name, more], ['Imported', []]);
+    // A page's folder as the list reads it: a merged folder leads on.
+    const all = new Map(plain(await device.probe('listAllFolders')(1))
+        .map((each) => [each.id, each]));
+    const inIt = (await storedRecords(device)).filter((record) =>
+      device.probe('resolveFolder')(all, record.folderId) === folder.id);
+    assert.deepEqual(inIt.map((record) => record.title).sort(),
+        ['from_one', 'from_two']);
+  }
+});

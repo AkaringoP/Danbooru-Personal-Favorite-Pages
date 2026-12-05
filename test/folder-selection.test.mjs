@@ -1,0 +1,363 @@
+/**
+ * The list page's selection with folders (feature F, F.5c): Move to
+ * folder… and Export selected… for the ticked pages (F-15, F-16), Share in
+ * the list's order, and Shift+click across the rows on view (F-18).
+ */
+import {test, after} from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BASE_TIME, LIST_URL, NOT_FOUND, SITE, blobText, danbooruBody, loadScript,
+  pageReady, plain, pointer, seededDatabase, settle, storedRecords, waitFor,
+} from './harness.mjs';
+
+const opened = [];
+after(async () => {
+  await settle(20);
+  for (const pfp of opened) pfp.close();
+});
+
+async function seedFolders(indexedDB, folders) {
+  const seeder = loadScript({url: `${SITE}/static/blank`, indexedDB});
+  const requestToPromise = seeder.probe('requestToPromise');
+  await seeder.probe('withStore')('folders', 'readwrite', async (store) => {
+    for (const [i, folder] of folders.entries()) {
+      await requestToPromise(store.put({
+        userId: 1, pinned: false, createdAt: BASE_TIME + i,
+        updatedAt: BASE_TIME + i, deletedAt: null, ...folder,
+      }));
+    }
+  });
+  seeder.close();
+}
+
+async function openList({pages = [], folders = []}, options = {}) {
+  const indexedDB = await seededDatabase(pages);
+  await seedFolders(indexedDB, folders);
+  const pfp = loadScript({
+    url: LIST_URL,
+    title: 'Page not found | Danbooru',
+    body: danbooruBody(NOT_FOUND),
+    // The page's own checks never answer, so no page reads as stale.
+    fetch: () => new Promise(() => {}),
+    confirm: true,
+    ...options,
+    indexedDB,
+  });
+  opened.push(pfp);
+  await pageReady(pfp);
+  await waitFor(() => pfp.$('.pfp-list > *'));
+  return pfp;
+}
+
+const SAMPLE = {
+  folders: [
+    {id: 'f-art', name: 'Art', sortOrder: 1500},
+    {id: 'f-tags', name: 'Tag gardening', sortOrder: 3500},
+  ],
+  pages: [
+    {url: '/posts?tags=a', title: 'Loose A', sortOrder: 1000, memo: 'a'},
+    {url: '/posts?tags=b', title: 'Loose B', sortOrder: 2000},
+    {url: '/posts?tags=c', title: 'Loose C', sortOrder: 3000},
+    {url: '/artists/1', title: 'Artist one', folderId: 'f-art',
+      sortOrder: 100},
+    {url: '/forum_topics/9', title: 'Topic nine', folderId: 'f-art',
+      sortOrder: 200},
+    {url: '/wiki_pages/howto:tag', title: 'Tag wiki', folderId: 'f-tags',
+      sortOrder: 50},
+  ],
+};
+
+const rowsOf = (pfp) => pfp.$$('.pfp-row');
+const labelOf = (row) => row.classList.contains('pfp-folder-row') ?
+  `[${row.querySelector('.pfp-folder-link').textContent}]` :
+  row.querySelector('.pfp-col-title > a').textContent;
+const labels = (pfp) => rowsOf(pfp).map(labelOf);
+const rowOf = (pfp, label) => rowsOf(pfp).find((row) =>
+  labelOf(row) === label);
+const tickOf = (pfp, label) => rowOf(pfp, label).querySelector('.pfp-select');
+const ticked = (pfp) => pfp.$$('.pfp-row-selected').map(labelOf);
+const toast = (pfp) => pfp.$('#pfp-toast')?.textContent ?? '';
+const dialog = (pfp) => pfp.$('.pfp-dialog:not(.pfp-confirm)');
+const countLine = (pfp) => pfp.$('.pfp-count-wide').textContent;
+
+function type(pfp, field, value) {
+  field.value = value;
+  field.dispatchEvent(new pfp.window.Event('input', {bubbles: true}));
+}
+
+/** A click on a row's tick, with Shift held or not. */
+function clickTick(pfp, label, shiftKey = false) {
+  tickOf(pfp, label).dispatchEvent(new pfp.window.MouseEvent('click',
+      {bubbles: true, cancelable: true, shiftKey}));
+}
+
+function pick(pfp, text) {
+  [...dialog(pfp).querySelectorAll('.pfp-folder-picks label')]
+      .find((label) => label.querySelector('.pfp-pick-name').textContent ===
+        text)
+      .querySelector('input').click();
+}
+
+test('the selection line offers Move to folder… and Export selected…, ' +
+    'beside Remove selected and Clear', async () => {
+  const pfp = await openList(SAMPLE);
+  assert.equal(pfp.$('.pfp-bulk-actions').hidden, true);
+  clickTick(pfp, 'Loose A');
+  assert.equal(pfp.$('.pfp-bulk-actions').hidden, false);
+  assert.deepEqual(pfp.$$('.pfp-bulk-actions button').map((button) =>
+    button.getAttribute('aria-label') ?? button.textContent), [
+    'Move to folder…', 'Export selected…', 'Remove selected', 'Clear',
+    'More actions for the selected pages',
+  ]);
+});
+
+test('Move to folder… for the selection moves the ticked pages in the ' +
+    'list\'s order and clears the selection', async () => {
+  const pfp = await openList(SAMPLE);
+  clickTick(pfp, 'Loose C');
+  clickTick(pfp, 'Loose A');
+  pfp.$('.pfp-move-selected').click();
+  await waitFor(() => dialog(pfp));
+  assert.equal(dialog(pfp).querySelector('.pfp-move-what').textContent,
+      '2 saved pages');
+  assert.equal(dialog(pfp).querySelector('.pfp-pick-here')
+      .closest('label').textContent, 'No folder (Unfiled)(now)');
+  pick(pfp, 'Art');
+  dialog(pfp).querySelector('.button-primary').click();
+  await waitFor(() => toast(pfp) === 'Moved 2 saved pages to Art.Undo');
+  await waitFor(() => labels(pfp).length === 3);
+  assert.deepEqual(labels(pfp), ['[Art]', 'Loose B', '[Tag gardening]']);
+  assert.deepEqual(ticked(pfp), []);
+  assert.equal(pfp.$('.pfp-bulk-actions').hidden, true);
+  rowOf(pfp, '[Art]').querySelector('.pfp-folder-link').click();
+  await waitFor(() => labels(pfp).length === 4);
+  assert.deepEqual(labels(pfp),
+      ['Loose A', 'Loose C', 'Artist one', 'Topic nine'],
+      'at the top of the folder, in the order they stood');
+});
+
+test('pages from several folders offer every folder', async () => {
+  const pfp = await openList(SAMPLE);
+  type(pfp, pfp.$('.pfp-filter'), 'o');
+  await waitFor(() => labels(pfp).includes('Artist one'));
+  clickTick(pfp, 'Artist one');
+  clickTick(pfp, 'Loose A');
+  pfp.$('.pfp-move-selected').click();
+  await waitFor(() => dialog(pfp));
+  assert.equal(dialog(pfp).querySelector('.pfp-pick-here'), null);
+  assert.ok([...dialog(pfp).querySelectorAll('.pfp-folder-picks input')]
+      .every((radio) => !radio.disabled));
+});
+
+test('Export selected… is a Share of the ticked pages, in the list\'s ' +
+    'order, memos on request', async () => {
+  const pfp = await openList(SAMPLE);
+  clickTick(pfp, 'Loose C');
+  clickTick(pfp, 'Loose A');
+  pfp.$('.pfp-export-selected').click();
+  await waitFor(() => dialog(pfp));
+  assert.equal(dialog(pfp).querySelector('.pfp-dialog-heading').textContent,
+      'Export selected');
+  assert.equal(dialog(pfp).querySelector('input[name=kind]'), null,
+      'no Backup: that is the whole list');
+  assert.equal(pfp.$('.pfp-export-summary').textContent,
+      '2 saved pages, without memos.');
+  pfp.$('input[name="memos"]').click();
+  assert.equal(pfp.$('.pfp-export-summary').textContent,
+      '2 saved pages, with memos.');
+  [...dialog(pfp).querySelectorAll('button')]
+      .find((button) => button.textContent === 'Download').click();
+  const data = JSON.parse(await blobText(pfp, pfp.blobs[0]));
+  assert.equal(data.kind, 'share');
+  assert.deepEqual(data.pages, [
+    {url: `${SITE}/posts?tags=a`, title: 'Loose A', memo: 'a'},
+    {url: `${SITE}/posts?tags=c`, title: 'Loose C', memo: ''},
+  ]);
+  assert.equal('user_id' in data, false);
+  assert.equal(ticked(pfp).length, 2, 'the selection stays');
+});
+
+test('Export selected… after "Select all N" takes every match, on any ' +
+    'list page', async () => {
+  const pages = Array.from({length: 25}, (unused, i) => ({
+    url: `/posts?tags=t${i}`,
+    title: `Page ${String(i).padStart(2, '0')}`,
+    sortOrder: (i + 1) * 1000,
+  }));
+  const pfp = await openList({pages});
+  pfp.$('.pfp-select-all').click();
+  pfp.$('.pfp-select-banner .pfp-link-button').click();
+  assert.equal(countLine(pfp), 'All 25 saved pages selected');
+  pfp.$('.pfp-export-selected').click();
+  await waitFor(() => dialog(pfp));
+  assert.equal(pfp.$('.pfp-export-summary').textContent,
+      '25 saved pages, without memos.');
+  [...dialog(pfp).querySelectorAll('button')]
+      .find((button) => button.textContent === 'Download').click();
+  const data = JSON.parse(await blobText(pfp, pfp.blobs[0]));
+  assert.deepEqual(data.pages.map((page) => page.title),
+      pages.map((page) => page.title));
+});
+
+test('a whole Share lists each folder\'s pages where the folder stands',
+    async () => {
+      const pfp = await openList(SAMPLE);
+      const data = plain(pfp.probe('exportData')(
+          {id: 1, name: 'tester'}, await storedRecords(pfp),
+          {kind: 'share', includeMemos: false},
+          await pfp.probe('listAllFolders')(1)));
+      assert.deepEqual(data.pages.map((page) => page.title), ['Loose A',
+        'Artist one', 'Topic nine', 'Loose B', 'Loose C', 'Tag wiki']);
+      assert.ok(data.pages.every((page) => !('folderId' in page)));
+    });
+
+test('Shift+click ticks or unticks every row from the last one pressed, ' +
+    'on view only, and starts afresh on a new filter', async () => {
+  const pages = Array.from({length: 6}, (unused, i) => ({
+    url: `/posts?tags=t${i}`, title: `Page ${i}`, sortOrder: (i + 1) * 1000,
+  }));
+  const pfp = await openList({pages});
+  clickTick(pfp, 'Page 1');
+  clickTick(pfp, 'Page 4', true);
+  assert.deepEqual(ticked(pfp), ['Page 1', 'Page 2', 'Page 3', 'Page 4']);
+  // Upwards, unticking: the range takes the pressed row's new state.
+  clickTick(pfp, 'Page 2', true);
+  assert.deepEqual(ticked(pfp), ['Page 1']);
+  // Without Shift, a row of its own, and the next start.
+  clickTick(pfp, 'Page 5');
+  clickTick(pfp, 'Page 3', true);
+  assert.deepEqual(ticked(pfp), ['Page 1', 'Page 3', 'Page 4', 'Page 5']);
+
+  // A new filter: no start, so Shift+click ticks one row.
+  pfp.$('.pfp-clear-selection').click();
+  clickTick(pfp, 'Page 0');
+  type(pfp, pfp.$('.pfp-filter'), 'page');
+  await settle(5);
+  clickTick(pfp, 'Page 3', true);
+  assert.deepEqual(ticked(pfp), ['Page 0', 'Page 3'],
+      'Page 0 stays ticked, as it stays on view; 1 and 2 are not ticked');
+});
+
+test('a phone shows Move… and Remove, with Export selected… and Clear ' +
+    'under ⋯', async () => {
+  const pfp = await openList(SAMPLE, {phone: true});
+  clickTick(pfp, 'Loose A');
+  clickTick(pfp, 'Loose B');
+  const more = pfp.$('.pfp-bulk-more');
+  assert.ok(more.classList.contains('pfp-phone-only'));
+  assert.ok(pfp.$('.pfp-export-selected').classList.contains('pfp-wide-only'));
+  assert.equal(pfp.$('.pfp-move-selected .pfp-text-narrow').textContent,
+      'Move…');
+  more.click();
+  assert.deepEqual(pfp.$$('.pfp-menu .pfp-menu-item')
+      .map((item) => item.textContent), ['Export selected…', 'Clear']);
+  pfp.$$('.pfp-menu .pfp-menu-item')
+      .find((item) => item.textContent === 'Clear').click();
+  assert.deepEqual(ticked(pfp), []);
+  assert.equal(pfp.$('.pfp-menu'), null);
+});
+
+/**
+ * Gives the rows boxes as a phone lays its cards out: row i at
+ * 100 + 60i, 60 tall.
+ * @param pfp
+ */
+function layOutCards(pfp) {
+  const {HTMLElement, DOMRect} = pfp.window;
+  HTMLElement.prototype.getBoundingClientRect = function() {
+    if (this.matches('tbody > tr.pfp-row')) {
+      const i = [...this.parentNode.children].indexOf(this);
+      return new DOMRect(0, 100 + 60 * i, 360, 60);
+    }
+    return new DOMRect(0, 0, 0, 0);
+  };
+}
+
+const markOf = (pfp, label) =>
+  rowOf(pfp, label).querySelector('.pfp-select-box');
+/** The y of a card's middle. */
+const cardY = (pfp, label) =>
+  100 + 60 * rowsOf(pfp).indexOf(rowOf(pfp, label)) + 30;
+
+/**
+ * A finger lands on a card's round mark and slides to `to`'s middle, then
+ * lifts; the browser's click on the mark it left follows.
+ */
+function slide(pfp, from, to, {pointerType = 'touch', lift = true} = {}) {
+  pointer(pfp, 'pointerdown', markOf(pfp, from),
+      {pointerType, clientX: 22, clientY: cardY(pfp, from)});
+  for (const y of [cardY(pfp, from) + 4, cardY(pfp, from) + 15,
+    cardY(pfp, to)]) {
+    pointer(pfp, 'pointermove', pfp.document,
+        {pointerType, clientX: 22, clientY: y});
+  }
+  if (!lift) return;
+  pointer(pfp, 'pointerup', pfp.document,
+      {pointerType, clientX: 22, clientY: cardY(pfp, to)});
+  rowOf(pfp, to).querySelector('.pfp-select').click();
+}
+
+const SIX = {pages: Array.from({length: 6}, (unused, i) => ({
+  url: `/posts?tags=t${i}`, title: `Page ${i}`, sortOrder: (i + 1) * 1000,
+}))};
+
+test('on a phone, with a page ticked, a slide along the marks ticks the ' +
+    'rows it passes', async () => {
+  const pfp = await openList(SIX, {phone: true});
+  layOutCards(pfp);
+  assert.equal(pfp.$('.pfp-list').classList.contains('pfp-selecting'), false);
+  clickTick(pfp, 'Page 0');
+  assert.ok(pfp.$('.pfp-list').classList.contains('pfp-selecting'),
+      'the marks take a finger now (touch-action, styles.css)');
+  slide(pfp, 'Page 2', 'Page 4');
+  assert.deepEqual(ticked(pfp), ['Page 0', 'Page 2', 'Page 3', 'Page 4'],
+      'the click on the mark the finger left changes nothing');
+  assert.equal(pfp.$('.pfp-count-narrow').textContent, '4 / 6');
+
+  // From a ticked row: they are unticked; going back, the rows no longer
+  // covered are as they were.
+  slide(pfp, 'Page 4', 'Page 1', {lift: false});
+  assert.deepEqual(ticked(pfp), ['Page 0']);
+  pointer(pfp, 'pointermove', pfp.document,
+      {pointerType: 'touch', clientX: 22, clientY: cardY(pfp, 'Page 3')});
+  assert.deepEqual(ticked(pfp), ['Page 0', 'Page 2']);
+  pointer(pfp, 'pointerup', pfp.document,
+      {pointerType: 'touch', clientX: 22, clientY: cardY(pfp, 'Page 3')});
+  rowOf(pfp, 'Page 3').querySelector('.pfp-select').click();
+  assert.deepEqual(ticked(pfp), ['Page 0', 'Page 2']);
+  await settle(5);
+  // Later clicks tick as ever.
+  clickTick(pfp, 'Page 5');
+  assert.deepEqual(ticked(pfp), ['Page 0', 'Page 2', 'Page 5']);
+});
+
+test('a tap on a mark ticks one row; with nothing ticked, or with a mouse, ' +
+    'a slide does nothing', async () => {
+  const pfp = await openList(SIX, {phone: true});
+  layOutCards(pfp);
+  slide(pfp, 'Page 1', 'Page 3', {lift: false});
+  assert.deepEqual(ticked(pfp), [], 'nothing ticked: the page scrolls');
+  pointer(pfp, 'pointerup', pfp.document, {pointerType: 'touch'});
+
+  // A tap: the finger moves less than a slide's start.
+  pointer(pfp, 'pointerdown', markOf(pfp, 'Page 1'),
+      {pointerType: 'touch', clientX: 22, clientY: cardY(pfp, 'Page 1')});
+  pointer(pfp, 'pointermove', pfp.document,
+      {pointerType: 'touch', clientX: 22, clientY: cardY(pfp, 'Page 1') + 6});
+  pointer(pfp, 'pointerup', pfp.document, {pointerType: 'touch'});
+  rowOf(pfp, 'Page 1').querySelector('.pfp-select').click();
+  assert.deepEqual(ticked(pfp), ['Page 1']);
+
+  slide(pfp, 'Page 2', 'Page 4', {pointerType: 'mouse', lift: false});
+  assert.deepEqual(ticked(pfp), ['Page 1'], 'a mouse has Shift+click');
+  pointer(pfp, 'pointerup', pfp.document);
+});
+
+test('a PC has no slide', async () => {
+  const pfp = await openList(SIX);
+  layOutCards(pfp);
+  clickTick(pfp, 'Page 0');
+  slide(pfp, 'Page 2', 'Page 4', {lift: false});
+  assert.deepEqual(ticked(pfp), ['Page 0']);
+  pointer(pfp, 'pointerup', pfp.document, {pointerType: 'touch'});
+});

@@ -1,6 +1,12 @@
 // Import: planning what a file would do (phase 2, T2.4 #7; PLAN D10).
 // Pure: no DOM, no storage. Works on copies of the records it is given.
-import {SORT_STEP} from '../../config';
+import {IMPORT_FOLDER_NAME, SORT_STEP} from '../../config';
+import {
+  type ActiveFolder,
+  type FolderRecord,
+  folderNameKey,
+  isActiveFolder,
+} from '../../model/folder';
 import {
   isActive,
   isPinned,
@@ -44,11 +50,16 @@ export type SyncPlan = {
   removed: PlannedPage[];
 };
 
-/** What an Add import would do: it only ever adds. */
+/** What an Add import would do: it only ever adds, into one folder. */
 export type AddPlan = {
   puts: PageRecord[];
   deletes: string[];
   counts: Record<string, number>;
+  /**
+   * The folder the pages go into (F-7, F-14), `made` when it is to be
+   * made with them; null when nothing is added.
+   */
+  into: {folder: ActiveFolder; made: boolean} | null;
 };
 
 export type ImportPlan = SyncPlan | AddPlan;
@@ -370,15 +381,17 @@ function changedFields(before: PageRecord, after: PageRecord): string[] {
  * Add mode (D10): another account's pages, or a Share export, only ever
  * add to this list. Pages saved here already are skipped and nothing
  * here changes. New pages get new ids, are not pinned whatever the file
- * says (Resolved 52), and go in as a block, in the file's order, right
- * under the pinned pages, in no folder (above the folders too). A page
- * removed here earlier comes back under its old id, its folder stamped
- * as none (F-13: an older copy elsewhere may name one).
+ * says (Resolved 52), and go in as a block, in the file's order, at the
+ * top of the folder IMPORT_FOLDER_NAME, under its pinned pages (F-7,
+ * F-14): the live folder of that name, letter case aside, or one made
+ * for them at the top of the list, as a new folder goes (makeFolder),
+ * only when something is added. A page removed here earlier comes back
+ * under its old id, into that folder too.
  * @param userId
  * @param local Every record of the account.
  * @param incoming Checked Add entries.
  * @param options `skip` holds the URLs left unticked in the preview;
- *     `folders` the account's folders, whose places the block goes above.
+ *     `folders` the account's folders, removed ones included.
  */
 export function planAdd(
   userId: UserId,
@@ -393,7 +406,7 @@ export function planAdd(
     includeMemos: boolean;
     skip: Set<string>;
     now: number;
-    folders?: ReadonlyArray<{sortOrder: number}>;
+    folders?: readonly FolderRecord[];
   },
 ): AddPlan {
   const byUrl = new Map(
@@ -407,10 +420,14 @@ export function planAdd(
   const chosen = incoming.filter(
     entry => !saved(entry) && !skip.has(entry.url),
   );
+  // Below every number in use: the top of any part (topSortOrder).
   const top = [...local, ...folders].reduce(
     (min, record) => Math.min(min, record.sortOrder),
     0,
   );
+  const into = chosen.length
+    ? importFolder(userId, folders, now, top - SORT_STEP)
+    : null;
   const puts = chosen.map((entry, i) => {
     const old = byUrl.get(entry.url);
     return importRecord(userId, {
@@ -423,7 +440,8 @@ export function planAdd(
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
-      ...(old ? {folderAt: now} : {}),
+      folderId: into!.folder.id,
+      folderAt: now,
     });
   });
   return {
@@ -433,7 +451,54 @@ export function planAdd(
       added: puts.length,
       already: incoming.filter(saved).length,
     },
+    into,
   };
+}
+
+/**
+ * @param userId
+ * @param folders The account's folders, removed ones included.
+ * @param now
+ * @param sortOrder Where a new one goes.
+ * @return The live folder named IMPORT_FOLDER_NAME, letter case aside,
+ *     or a new one to make.
+ */
+function importFolder(
+  userId: UserId,
+  folders: readonly FolderRecord[],
+  now: number,
+  sortOrder: number,
+): {folder: ActiveFolder; made: boolean} {
+  const held = heldImportFolder(folders);
+  if (held) return {folder: held, made: false};
+  return {
+    folder: {
+      id: newId(),
+      userId,
+      name: IMPORT_FOLDER_NAME,
+      sortOrder,
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    },
+    made: true,
+  };
+}
+
+/**
+ * @param folders The account's folders, removed ones included.
+ * @return The live folder an Add puts its pages in, when there is one:
+ *     named IMPORT_FOLDER_NAME, letter case aside (F-14).
+ */
+export function heldImportFolder(
+  folders: readonly FolderRecord[],
+): ActiveFolder | undefined {
+  const key = folderNameKey(IMPORT_FOLDER_NAME);
+  return folders.find(
+    (folder): folder is ActiveFolder =>
+      isActiveFolder(folder) && folderNameKey(folder.name) === key,
+  );
 }
 
 /**

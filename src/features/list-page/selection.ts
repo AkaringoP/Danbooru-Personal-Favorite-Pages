@@ -7,11 +7,15 @@ import {notifyPagesChanged} from '../../registry';
 import {removePages} from '../../storage/pages';
 import {askToConfirm} from '../../ui/confirm';
 import {describeError, makeElement} from '../../ui/dom';
-import {makeSelectBox} from '../../ui/icons';
+import {makeIcon, makeSelectBox} from '../../ui/icons';
 import {countOf} from '../../ui/text';
 import {showToast} from '../../ui/toast';
+import {openExportDialog} from '../export';
+import {moveToFolder} from '../folder-actions';
 import {removeSavedPage, showRemoved} from '../remove-page';
-import {tableRows} from './state';
+import {createRowMenu} from './row-menu';
+import {createSlide} from './slide';
+import {folderOfPage, pageRows} from './state';
 import type {ListState} from './state';
 
 /** The list's selection: its two lines, the row ticks and their sync. */
@@ -30,6 +34,14 @@ export interface Selection {
   makeTick(page: ActiveRecord): HTMLElement;
   /** Syncs the ticks, the select-all box and the count line. */
   sync(): void;
+  /**
+   * @param id A page's id.
+   * @return What a drag of its row carries (F-17): the selection, in the
+   *     list's order, when it holds this page and others; else the page.
+   */
+  carried(id: string): string[];
+  /** Unticks every page. */
+  clear(): void;
 }
 
 /**
@@ -55,6 +67,19 @@ export function createSelection(state: ListState): Selection {
   let offerAll = false;
   /** Ids of every row the filter matches. */
   let matchIds: string[] = [];
+  // Shift+click (F-18, as Gmail): the rows from the last tick pressed to
+  // this one take this one's state. Only among the rows on view; a new
+  // list page, filter, order or folder starts afresh.
+  let anchorId: string | null = null;
+  let viewKey = '';
+  let shiftHeld = false;
+
+  // A phone's slide along the round marks (F-19 a).
+  const slideOn = createSlide(state, {
+    active: () => selected.size > 0,
+    isTicked: id => selected.has(id),
+    set: setTicks,
+  });
 
   // Only the box itself selects: the line around it (the phone's "Select
   // all" and the count across the whole width) is no label, so a tap
@@ -66,8 +91,8 @@ export function createSelection(state: ListState): Selection {
     onchange: () => {
       allMatching = false;
       if (selectAll.checked) {
-        for (const row of tableRows(state)) selected.add(row.dataset.id!);
-        offerAll = matchIds.length > tableRows(state).length;
+        for (const row of pageRows(state)) selected.add(row.dataset.id!);
+        offerAll = matchIds.length > pageRows(state).length;
       } else {
         selected.clear();
         offerAll = false;
@@ -85,24 +110,84 @@ export function createSelection(state: ListState): Selection {
     countWide,
     countNarrow,
   ]);
+  // A phone's line has room for three: Move… and Remove by their short
+  // names (the full one is the button's name all the same), and ⋯ with
+  // Export selected… and Clear, which a PC shows as buttons (F-15).
+  const named = (wide: string, narrow: string) => [
+    makeElement('span', {className: 'pfp-text-wide', text: wide}),
+    makeElement('span', {className: 'pfp-text-narrow', text: narrow}),
+  ];
+  const moreMenu = createRowMenu();
+  const clear = () => {
+    selected.clear();
+    allMatching = false;
+    offerAll = false;
+    updateSelection();
+  };
   const bulkActions = makeElement('span', {className: 'pfp-bulk-actions'}, [
-    makeElement('button', {
-      type: 'button',
-      className: 'pfp-remove-selected button-outline-danger',
-      text: 'Remove selected',
-      onclick: removeSelected,
-    }),
-    makeElement('button', {
-      type: 'button',
-      className: 'pfp-clear-selection',
-      text: 'Clear',
-      onclick: () => {
-        selected.clear();
-        allMatching = false;
-        offerAll = false;
-        updateSelection();
+    makeElement(
+      'button',
+      {
+        type: 'button',
+        className: 'pfp-move-selected',
+        'aria-label': 'Move to folder…',
+        onclick: moveSelected,
       },
+      named('Move to folder…', 'Move…'),
+    ),
+    makeElement('button', {
+      type: 'button',
+      className: 'pfp-export-selected pfp-wide-only',
+      text: 'Export selected…',
+      onclick: exportSelected,
     }),
+    makeElement(
+      'button',
+      {
+        type: 'button',
+        className: 'pfp-remove-selected button-outline-danger',
+        'aria-label': 'Remove selected',
+        onclick: removeSelected,
+      },
+      named('Remove selected', 'Remove'),
+    ),
+    makeElement('button', {
+      type: 'button',
+      className: 'pfp-clear-selection pfp-wide-only',
+      text: 'Clear',
+      onclick: clear,
+    }),
+    makeElement(
+      'button',
+      {
+        type: 'button',
+        className: 'pfp-icon-button pfp-bulk-more pfp-phone-only',
+        title: 'More actions',
+        'aria-label': 'More actions for the selected pages',
+        'aria-haspopup': 'menu',
+        'aria-expanded': 'false',
+        onclick: (event: Event) =>
+          moreMenu.toggle(event.currentTarget as HTMLElement, () => [
+            {
+              label: 'Export selected…',
+              enabled: true,
+              run: () => {
+                moreMenu.close({restoreFocus: true});
+                exportSelected();
+              },
+            },
+            {
+              label: 'Clear',
+              enabled: true,
+              run: () => {
+                moreMenu.close();
+                clear();
+              },
+            },
+          ]),
+      },
+      [makeIcon('more')],
+    ),
   ]);
   // Under the count line: "All 20 on this list page are selected. Select
   // all 37 matching saved pages", then "All 37 matching saved pages are
@@ -153,6 +238,18 @@ export function createSelection(state: ListState): Selection {
     // turned page, new filter or removal takes rows out of view, and
     // their ticks go with them.
     matchIds = ids;
+    const key = JSON.stringify([
+      state.pageNumber,
+      state.query,
+      state.staleOnly,
+      state.newOnly,
+      state.unfiledOnly,
+      state.folderId,
+      state.mode,
+      state.dir,
+    ]);
+    if (key !== viewKey) anchorId = null;
+    viewKey = key;
     if (
       allMatching &&
       (selected.size !== matchIds.length ||
@@ -178,26 +275,69 @@ export function createSelection(state: ListState): Selection {
       type: 'checkbox',
       className: 'pfp-select',
       'aria-label': `Select "${page.title}"`,
+      // Shift held down on the press would also extend the page's text
+      // selection; the click, which ticks, still comes.
+      onmousedown: (event: MouseEvent) => {
+        if (event.shiftKey) event.preventDefault();
+      },
+      // Comes before change, which has no keys of its own.
+      onclick: (event: MouseEvent) => {
+        shiftHeld = event.shiftKey;
+      },
       onchange: () => {
-        if (allMatching) {
-          // Out of "every match": back to the ticks on this page, so
-          // nothing out of sight stays selected (Resolved 54).
-          allMatching = false;
-          const visible = new Set(tableRows(state).map(tr => tr.dataset.id));
-          for (const id of selected) {
-            if (!visible.has(id)) selected.delete(id);
-          }
-        }
-        offerAll = false;
-        if (tick.checked) {
-          selected.add(page.id);
-        } else {
-          selected.delete(page.id);
-        }
-        updateSelection();
+        const range = shiftHeld ? rangeTo(page.id) : [];
+        shiftHeld = false;
+        setTicks(
+          new Map(
+            (range.length ? range : [page.id]).map(id => [id, tick.checked]),
+          ),
+          page.id,
+        );
       },
     });
-    return makeSelectBox(tick);
+    const box = makeSelectBox(tick);
+    slideOn(box, page.id);
+    return box;
+  }
+
+  /**
+   * Ticks or unticks pages on view by hand (a tick, Shift+click, a slide).
+   * @param ticks Each page with its state now.
+   * @param last The row pressed last: where a Shift+click range starts.
+   */
+  function setTicks(ticks: ReadonlyMap<string, boolean>, last: string) {
+    if (allMatching) {
+      // Out of "every match": back to the ticks on this page, so
+      // nothing out of sight stays selected (Resolved 54).
+      allMatching = false;
+      const visible = new Set(pageRows(state).map(tr => tr.dataset.id));
+      for (const id of selected) {
+        if (!visible.has(id)) selected.delete(id);
+      }
+    }
+    offerAll = false;
+    for (const [id, ticked] of ticks) {
+      if (ticked) {
+        selected.add(id);
+      } else {
+        selected.delete(id);
+      }
+    }
+    anchorId = last;
+    updateSelection();
+  }
+
+  /**
+   * @param id The row just pressed with Shift.
+   * @return The ids of the rows on view from the last row pressed to this
+   *     one, both included; none when that row is not on view.
+   */
+  function rangeTo(id: string): string[] {
+    const ids = pageRows(state).map(row => row.dataset.id!);
+    const from = anchorId === null ? -1 : ids.indexOf(anchorId);
+    const to = ids.indexOf(id);
+    if (from < 0 || to < 0) return [];
+    return ids.slice(Math.min(from, to), Math.max(from, to) + 1);
   }
 
   /**
@@ -205,7 +345,7 @@ export function createSelection(state: ListState): Selection {
    * `selected`.
    */
   function updateSelection() {
-    const rows = tableRows(state);
+    const rows = pageRows(state);
     let onPage = 0;
     for (const row of rows) {
       const ticked = selected.has(row.dataset.id!);
@@ -225,6 +365,8 @@ export function createSelection(state: ListState): Selection {
       : `${count} / ${allMatching ? matchIds.length : rows.length}`;
     bulkActions.hidden = count === 0;
     summary.classList.toggle('pfp-has-selection', count > 0);
+    // The round marks take a finger's slide (slide.ts).
+    state.content.classList.toggle('pfp-selecting', count > 0);
     // The line that offers, then confirms, every match (Resolved 54).
     const what = state.query.trim() ? 'matching saved page' : 'saved page';
     const offering =
@@ -254,6 +396,37 @@ export function createSelection(state: ListState): Selection {
     offerAll = false;
   }
 
+  /** @return The selected pages' ids, in the list's order as shown. */
+  function selectedInOrder(): string[] {
+    return matchIds.filter(id => selected.has(id));
+  }
+
+  /** Move to folder… for the selection (F-15, F-16); clears it once moved. */
+  async function moveSelected() {
+    const ids = selectedInOrder();
+    if (!ids.length) return;
+    const pages = state.pages.filter(page => selected.has(page.id));
+    const places = new Set(pages.map(page => folderOfPage(state, page)));
+    const moved = await moveToFolder({
+      userId: state.user.id,
+      ids,
+      folders: [...state.folders.values()],
+      // Not offered: the folder they are all in, if they are in one.
+      from: places.size === 1 ? [...places][0] : undefined,
+      what:
+        ids.length === 1 && pages[0]
+          ? pages[0].title
+          : countOf(ids.length, 'saved page'),
+    });
+    if (moved) clearSelection();
+  }
+
+  /** Export selected… (F-15): those pages, as Share takes them. */
+  function exportSelected() {
+    const ids = selectedInOrder();
+    if (ids.length) void openExportDialog(state.user, {only: ids});
+  }
+
   async function removeSelected() {
     const ids = [...selected];
     if (!ids.length) return;
@@ -265,7 +438,7 @@ export function createSelection(state: ListState): Selection {
       return;
     }
     // Say how many are out of sight (Resolved 54).
-    const visible = new Set(tableRows(state).map(row => row.dataset.id));
+    const visible = new Set(pageRows(state).map(row => row.dataset.id));
     const elsewhere = ids.filter(id => !visible.has(id)).length;
     const more = !elsewhere
       ? undefined
@@ -301,5 +474,11 @@ export function createSelection(state: ListState): Selection {
     setMatches,
     makeTick,
     sync: updateSelection,
+    carried: id =>
+      selected.has(id) && selected.size > 1 ? selectedInOrder() : [id],
+    clear: () => {
+      clearSelection();
+      updateSelection();
+    },
   };
 }

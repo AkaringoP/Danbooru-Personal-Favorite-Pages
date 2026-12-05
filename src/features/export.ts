@@ -1,8 +1,8 @@
 // The list page's Export (phase 2, T2.4 #8; PLAN D10).
 import {EXPORT_FILE_PREFIX, EXPORT_SCHEMA_VERSION, LOG_PREFIX} from '../config';
-import {isActiveFolder, type FolderRecord} from '../model/folder';
+import {byId, isActiveFolder, type FolderRecord} from '../model/folder';
 import {localDate} from '../model/latest';
-import {sortPages} from '../model/order';
+import {listOrder, sortPages} from '../model/order';
 import {isActive, isPinned, isTagMemoOn, isWatched} from '../model/record';
 import type {PageRecord} from '../model/record';
 import {classify} from '../model/url';
@@ -20,38 +20,48 @@ import {showToast} from '../ui/toast';
  * removals. Pins travel too (Resolved 52), and so do the folders, removed
  * ones included, with each page's folder (feature F). `type` is
  * informative: an import works it out again from the URL.
- * Share takes the saved pages alone, in the list's order, each an
- * address and a title, memos only on request: no ids, places, pins,
- * times or account id (final review R12), which another user's Add has
- * no use for and which would help anyone write a file that changes this
- * account's list.
+ * Share takes the saved pages alone, in the list's order (each folder's
+ * pages where the folder stands, feature F), each an address and a title,
+ * memos only on request: no ids, places, pins, times, folders or account
+ * id (final review R12; F-7), which another user's Add has no use for and
+ * which would help anyone write a file that changes this account's list.
  * @param user
  * @param records Every record of the account.
  * @param options `kind` is 'sync' or 'share'; `includeMemos` matters for
- *     Share only.
- * @param folders Every folder of the account (Backup only).
+ *     Share only; `only` takes just these pages, in this order (Export
+ *     selected…, F-15).
+ * @param folders Every folder of the account.
  */
 export function exportData(
   user: User,
   records: PageRecord[],
-  {kind, includeMemos}: {kind: string; includeMemos: boolean},
+  {
+    kind,
+    includeMemos,
+    only,
+  }: {kind: string; includeMemos: boolean; only?: readonly string[]},
   folders: readonly FolderRecord[] = [],
 ) {
-  const saved = sortPages(records.filter(isActive), 'custom', 'asc');
   if (kind !== 'sync') {
+    const active = records.filter(isActive);
+    const byPage = byId(active);
+    const shared = only
+      ? only.flatMap(id => byPage.get(id) ?? [])
+      : listOrder(active, byId(folders));
     return {
       schema_version: EXPORT_SCHEMA_VERSION,
       exported_at: new Date().toISOString(),
       user_name: user.name,
       kind,
-      pages: saved.map(record => ({
+      pages: shared.map(record => ({
         url: record.url,
         title: record.title,
         ...(includeMemos ? {memo: record.memo} : {}),
       })),
     };
   }
-  // Saved pages in the list's order, then the removals.
+  // Saved pages by place, then the removals.
+  const saved = sortPages(records.filter(isActive), 'custom', 'asc');
   const taken = [...saved, ...records.filter(record => !isActive(record))];
   return {
     schema_version: EXPORT_SCHEMA_VERSION,
@@ -121,9 +131,15 @@ export function exportFileName(user: {name: string}, kind: string): string {
  * a file download, or the clipboard for pasting into Import on another
  * device. The file is built inside the button press, which the clipboard
  * needs to be allowed. (No system share sheet: user decision, 2026-11-01.)
+ * With `only`, Export selected… (F-15): those pages as Share takes them,
+ * memos on request; Backup means the whole list, so it is not offered.
  * @param user
+ * @param options `only` the selected pages, in the list's order.
  */
-export async function openExportDialog(user: User): Promise<void> {
+export async function openExportDialog(
+  user: User,
+  {only}: {only?: readonly string[]} = {},
+): Promise<void> {
   if (isOverlayOpen()) return;
   let records: PageRecord[];
   let folders: FolderRecord[];
@@ -139,6 +155,8 @@ export async function openExportDialog(user: User): Promise<void> {
   }
   const active = records.filter(isActive);
   const removed = records.length - active.length;
+  const live = new Set(active.map(record => record.id));
+  const picked = only?.filter(id => live.has(id));
   const option = (value: string, label: string, hint: string) =>
     makeElement(
       'label',
@@ -178,20 +196,20 @@ export async function openExportDialog(user: User): Promise<void> {
   const memoField = makeElement(
     'label',
     {
-      className: 'pfp-check pfp-choice-sub',
+      className: picked ? 'pfp-check' : 'pfp-check pfp-choice-sub',
     },
     [memoBox, 'Include memos'],
   );
   const summary = makeElement('p', {className: 'pfp-export-summary'});
   const kind = () =>
-    shareOption.querySelector('input')!.checked ? 'share' : 'sync';
+    picked || shareOption.querySelector('input')!.checked ? 'share' : 'sync';
 
   /** @return Built now, for this press. */
   function build(): {name: string; json: string} {
     const data = exportData(
       user,
       records,
-      {kind: kind(), includeMemos: memoBox.checked},
+      {kind: kind(), includeMemos: memoBox.checked, only: picked},
       folders,
     );
     return {
@@ -305,36 +323,39 @@ export async function openExportDialog(user: User): Promise<void> {
 
   function update() {
     const sharing = kind() === 'share';
+    const shared = picked ? picked.length : active.length;
     memoField.hidden = !sharing;
     summary.textContent = sharing
-      ? `${countOf(active.length, 'saved page')}, ` +
+      ? `${countOf(shared, 'saved page')}, ` +
         (memoBox.checked ? 'with memos.' : 'without memos.')
       : `${countOf(active.length, 'saved page')}` +
         (removed ? ` and ${countOf(removed, 'removal')}.` : '.');
-    const empty = sharing ? !active.length : !records.length;
+    const empty = sharing ? !shared : !records.length;
     for (const button of actions) button.disabled = empty;
   }
 
   const close = openModal({
-    heading: 'Export Favorite Pages',
-    body: [
-      makeElement(
-        'div',
-        {
-          className: 'pfp-field',
-          role: 'radiogroup',
-          'aria-label': 'What to export',
-        },
-        [syncOption, shareOption, memoField],
-      ),
-      summary,
-      storageLine,
-    ],
+    heading: picked ? 'Export selected' : 'Export Favorite Pages',
+    body: picked
+      ? [memoField, summary]
+      : [
+          makeElement(
+            'div',
+            {
+              className: 'pfp-field',
+              role: 'radiogroup',
+              'aria-label': 'What to export',
+            },
+            [syncOption, shareOption, memoField],
+          ),
+          summary,
+          storageLine,
+        ],
     buttons: actions,
   });
   if (!close) return;
   update();
-  if (storage) {
+  if (storage && !picked) {
     storage.persisted().then(
       persisted => showStorage(persisted),
       err => console.warn(LOG_PREFIX, 'storage state unknown', err),

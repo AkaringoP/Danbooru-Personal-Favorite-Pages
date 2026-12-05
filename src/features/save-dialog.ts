@@ -141,7 +141,7 @@ export function makeField(
  * @param field
  * @param max The field's maxlength.
  */
-function makeCounter(
+export function makeCounter(
   field: HTMLInputElement | HTMLTextAreaElement,
   max: number,
 ): HTMLElement {

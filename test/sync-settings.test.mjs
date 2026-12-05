@@ -129,6 +129,11 @@ test('what a sync the user asked for did, in words', async () => {
     updated: 0, removed: 1}}), 'Synced: 2 added, 1 removed here.');
   assert.equal(say({state: 'synced', wrote: false, counts: {}}),
       'Synced: nothing changed here.');
+  // Folders too (feature F).
+  assert.equal(say({state: 'synced', wrote: false, counts: {added: 1,
+    folders: 2}}), 'Synced: 1 added, 2 folders changed here.');
+  assert.equal(say({state: 'synced', wrote: false, counts: {folders: 1}}),
+      'Synced: 1 folder changed here.');
   assert.match(say({state: 'skipped', why: 'busy'}), /Another tab/);
   assert.equal(say({state: 'off'}), 'Sync is off.');
   assert.equal(say({state: 'failed', error: 'server'}), null);

@@ -1,6 +1,8 @@
 // The list view's shared state: what its parts (view, selection, row
 // menu, drag) read and write (task L).
 import type {SortDir, SortMode} from '../../config';
+import type {ActiveFolder, FolderRecord} from '../../model/folder';
+import {customOrder} from '../../model/order';
 import {showsNew, type PageState} from '../../model/page-state';
 import type {ActiveRecord} from '../../model/record';
 import {describeStatus, type PageStatus} from '../../model/status';
@@ -8,7 +10,7 @@ import type {User} from '../../model/user';
 import {app} from '../../registry';
 import {makeElement} from '../../ui/dom';
 import {defaultOrder} from '../order';
-import {pageNumberFromUrl} from './address';
+import {folderFromUrl, pageNumberFromUrl} from './address';
 
 /** @return Rows per list page (Resolved 30; Settings, 2026-12-03). */
 export function pageSize(): number {
@@ -29,6 +31,18 @@ export interface ListState {
   unchecked: Set<string>;
   /** Cached artist names, for the new posts of watched artist pages. */
   artistNames: Map<number, string>;
+  /** Every folder of the account, removed ones included, by id (F). */
+  folders: Map<string, FolderRecord>;
+  /** The live folders. */
+  liveFolders: ActiveFolder[];
+  /** The live folder each page is in, by page id; null for none. */
+  pageFolders: Map<string, string | null>;
+  /** This browser's recent folders, newest first (F.5d: a drag's strip). */
+  recentFolders: string[];
+  /** The folder on view (?folder=); null for the top of the list. */
+  folderId: string | null;
+  /** "Unfiled": at the top, only the pages in no folder (F-10). */
+  unfiledOnly: boolean;
   /** Whether `pages` holds the stored list yet. */
   loaded: boolean;
   mode: SortMode;
@@ -58,6 +72,12 @@ export function createListState(user: User): ListState {
     pageStates: new Map(),
     unchecked: new Set(),
     artistNames: new Map(),
+    folders: new Map(),
+    liveFolders: [],
+    pageFolders: new Map(),
+    recentFolders: [],
+    folderId: folderFromUrl(),
+    unfiledOnly: false,
     loaded: false,
     mode,
     dir,
@@ -109,14 +129,77 @@ export function canMoveRows(state: ListState): boolean {
     state.mode === 'custom' &&
     !state.query.trim() &&
     !state.staleOnly &&
-    !state.newOnly
+    !state.newOnly &&
+    !state.unfiledOnly
   );
 }
 
 /**
  * @param state
- * @return The rows of the table on view.
+ * @return The rows of the table on view, folders' too.
  */
 export function tableRows(state: ListState): HTMLElement[] {
   return [...state.content.querySelectorAll<HTMLElement>('tbody > tr.pfp-row')];
+}
+
+/**
+ * @param state
+ * @return The pages' rows on view: the ones a tick selects (a folder row
+ *     has none, F-16).
+ */
+export function pageRows(state: ListState): HTMLElement[] {
+  return tableRows(state).filter(row => !row.classList.contains(FOLDER_ROW));
+}
+
+/** The class a folder's row carries. */
+export const FOLDER_ROW = 'pfp-folder-row';
+
+/** A row of the list: a page, or at the top of the list a folder (F). */
+export type ListEntry = ActiveRecord | ActiveFolder;
+
+/** @return Whether the entry is a folder. */
+export function isFolderEntry(entry: ListEntry): entry is ActiveFolder {
+  return !('url' in entry);
+}
+
+/**
+ * @param state
+ * @param page
+ * @return The live folder the page is in; null for none.
+ */
+export function folderOfPage(state: ListState, page: ActiveRecord) {
+  return state.pageFolders.get(page.id) ?? null;
+}
+
+/**
+ * @param state
+ * @return The pages of the part on view: the folder's, or at the top
+ *     the pages in no folder.
+ */
+export function layerPages(state: ListState): ActiveRecord[] {
+  return state.pages.filter(
+    page => folderOfPage(state, page) === state.folderId,
+  );
+}
+
+/**
+ * @param state
+ * @return The part on view in the custom order: in a folder its pages,
+ *     at the top the folders and the pages in no folder together (F-5).
+ */
+export function layerOrder(state: ListState): ListEntry[] {
+  const pages: ListEntry[] = layerPages(state);
+  return customOrder(
+    state.folderId === null ? [...pages, ...state.liveFolders] : pages,
+  );
+}
+
+/**
+ * @param state
+ * @return The live folder on view, if any.
+ */
+export function currentFolder(state: ListState): ActiveFolder | undefined {
+  return state.folderId === null
+    ? undefined
+    : state.liveFolders.find(folder => folder.id === state.folderId);
 }

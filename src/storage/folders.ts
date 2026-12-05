@@ -34,6 +34,7 @@ import {requestToPromise, withStore, withStores} from './db';
 import {
   getAllForUser,
   getFoldersForUser,
+  folderNamed,
   makeFolder,
   pinnedPlace,
   requireRoomFor,
@@ -183,7 +184,14 @@ export interface PageMove {
   pages: PageRecord[];
   /** The move's time: the moved records' `updatedAt` and `folderAt`. */
   at: number;
+  /** Where they went: a live folder, or null for none. */
+  folder: ActiveFolder | null;
+  /** The folder is one this move made (F-16: Undo takes it away too). */
+  made: boolean;
 }
+
+/** Where pages go: a live folder's id, null for none, or a folder by name. */
+export type MoveTarget = string | null | {name: string};
 
 /**
  * Moves pages into a folder, or out of any, in one transaction (F-11):
@@ -193,21 +201,44 @@ export interface PageMove {
  * other accounts' pages and removed ones.
  * @param userId
  * @param ids In the order they are to stand.
- * @param folderId The live folder they go into; null for none.
- * @return The records moved, as they were, and when.
+ * @param target The live folder they go into, null for none, or a name:
+ *     the live folder of that name, letter case aside (F-8), or a new one
+ *     made in the same transaction (the picker's New folder…, F-16), and
+ *     only when a page goes into it.
+ * @return The records moved, as they were, and when. Throws
+ *     FOLDER_GONE_ERROR for a folder no longer there, and for a name as
+ *     folderNamed does.
  */
 export function movePages(
   userId: UserId,
   ids: readonly string[],
-  folderId: string | null,
+  target: MoveTarget,
 ): Promise<PageMove> {
   return withStores(
     [STORE_PAGES, STORE_FOLDERS],
     'readwrite',
     async (store, folders) => {
       const now = Date.now();
-      const to = (await targetFolder(folders, userId, folderId))?.id ?? null;
-      const all = byId(await getFoldersForUser(folders, userId));
+      const listed = await getFoldersForUser(folders, userId);
+      const all = byId(listed);
+      const name =
+        typeof target === 'object' && target !== null ? target.name : null;
+      const named = name !== null;
+      let folder: ActiveFolder | null = null;
+      if (named) {
+        const clean = cleanFolderName(name);
+        if (!clean) throw new Error(FOLDER_NAME_EMPTY_ERROR);
+        const key = folderNameKey(clean);
+        folder =
+          listed.find(
+            (each): each is ActiveFolder =>
+              isActiveFolder(each) && folderNameKey(each.name) === key,
+          ) ?? null;
+      } else {
+        folder = await targetFolder(folders, userId, target as string | null);
+      }
+      // A name no folder has yet: every page goes, into one made below.
+      const to = folder?.id ?? (named ? undefined : null);
       const records: Array<PageRecord | undefined> = await Promise.all(
         [...new Set(ids)].map(id => requestToPromise(store.get(id))),
       );
@@ -218,7 +249,11 @@ export function movePages(
           isActive(record) &&
           resolveFolder(all, record.folderId) !== to,
       );
-      if (!moving.length) return {pages: [], at: now};
+      const made = named && !folder;
+      if (!moving.length) return {pages: [], at: now, folder, made: false};
+      if (made) {
+        folder = await folderNamed(store, folders, userId, name, now);
+      }
       const top = await topSortOrder(store, folders, userId);
       await Promise.all(
         moving.map((record, i) =>
@@ -231,14 +266,14 @@ export function movePages(
                   pinned: false,
                   updatedAt: now,
                 },
-                to,
+                folder?.id ?? null,
                 now,
               ),
             ),
           ),
         ),
       );
-      return {pages: moving, at: now};
+      return {pages: moving, at: now, folder, made};
     },
   );
 }
@@ -247,40 +282,104 @@ export function movePages(
  * Undoes a move: each page goes back to the folder, place and pin it had,
  * with a new `updatedAt` and `folderAt`, so a sync carries it back too.
  * Only a page nothing touched since goes back. One whose folder was
- * removed since shows in no folder.
+ * removed since shows in no folder. A folder the move made goes too when
+ * it is empty then and unchanged since (F-16), as removeFolder leaves one.
  * @param userId
  * @param move What movePages answered.
  * @return How many pages went back.
  */
 export function undoMove(userId: UserId, move: PageMove): Promise<number> {
-  return withStore(STORE_PAGES, 'readwrite', async store => {
-    const now = Math.max(Date.now(), move.at + 1);
-    const records: Array<PageRecord | undefined> = await Promise.all(
-      move.pages.map(page => requestToPromise(store.get(page.id))),
+  return withStores(
+    [STORE_PAGES, STORE_FOLDERS],
+    'readwrite',
+    async (store, folders) => {
+      const back = await movePagesBack(store, userId, move);
+      if (move.made && move.folder?.userId === userId) {
+        await dropMadeFolder(store, folders, userId, move);
+      }
+      return back;
+    },
+  );
+}
+
+/**
+ * @param store The pages store.
+ * @param userId
+ * @param move
+ * @return How many pages went back.
+ */
+async function movePagesBack(
+  store: IDBObjectStore,
+  userId: UserId,
+  move: PageMove,
+): Promise<number> {
+  const now = Math.max(Date.now(), move.at + 1);
+  const records: Array<PageRecord | undefined> = await Promise.all(
+    move.pages.map(page => requestToPromise(store.get(page.id))),
+  );
+  const back = move.pages.filter((page, i) => {
+    const record = records[i];
+    return (
+      page.userId === userId &&
+      record !== undefined &&
+      record.userId === userId &&
+      record.url === page.url &&
+      isActive(record) &&
+      record.updatedAt === move.at &&
+      record.folderAt === move.at
     );
-    const back = move.pages.filter((page, i) => {
-      const record = records[i];
-      return (
-        page.userId === userId &&
-        record !== undefined &&
-        record.userId === userId &&
-        record.url === page.url &&
-        isActive(record) &&
-        record.updatedAt === move.at &&
-        record.folderAt === move.at
-      );
-    });
-    await Promise.all(
-      back.map(page =>
-        requestToPromise(
-          store.put(
-            withFolder({...page, updatedAt: now}, page.folderId ?? null, now),
-          ),
+  });
+  await Promise.all(
+    back.map(page =>
+      requestToPromise(
+        store.put(
+          withFolder({...page, updatedAt: now}, page.folderId ?? null, now),
         ),
       ),
-    );
-    return back.length;
-  });
+    ),
+  );
+  return back.length;
+}
+
+/**
+ * Takes away the folder a move made, once Undo has moved its pages back,
+ * if it holds no live page, through a merge or not, and nothing changed it
+ * since it was made (a rename, a pin, a move, a sync).
+ * @param store The pages store.
+ * @param folders The folders store.
+ * @param userId The account the folder is of.
+ * @param move
+ */
+async function dropMadeFolder(
+  store: IDBObjectStore,
+  folders: IDBObjectStore,
+  userId: UserId,
+  move: PageMove,
+): Promise<void> {
+  const made = move.folder!;
+  const all = await getFoldersForUser(folders, userId);
+  const folder = all.find(each => each.id === made.id);
+  if (
+    !folder ||
+    !isActiveFolder(folder) ||
+    folder.updatedAt !== made.updatedAt
+  ) {
+    return;
+  }
+  const byFolder = byId(all);
+  const pages = await getAllForUser(store, userId);
+  if (
+    pages.some(
+      page =>
+        isActive(page) && resolveFolder(byFolder, page.folderId) === made.id,
+    )
+  ) {
+    return;
+  }
+  const now = Math.max(Date.now(), move.at + 1);
+  await requestToPromise(
+    folders.put({...folder, name: '', deletedAt: now, updatedAt: now}),
+  );
 }
 
 /** What a folder's removal took away, so Undo can put it back. */
