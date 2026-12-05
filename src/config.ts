@@ -11,7 +11,9 @@ export const LIST_PATH = '/favorite_pages';
 export const DB_NAME = 'PersonalFavoritePagesDB';
 // The IndexedDB version doubles as the record schema version (PLAN D1-5).
 // 2 (v2.2.0, feature B) adds STORE_PAGE_STATE; the page records are as in 1.
-export const DB_VERSION = 2;
+// 3 (feature F, development builds only) adds STORE_FOLDERS; a page record
+// may name one. 4 (v2.5.0) adds the folders' by_user_order index.
+export const DB_VERSION = 4;
 export const STORE_PAGES = 'pages';
 export const STORE_SETTINGS = 'settings';
 /**
@@ -19,6 +21,11 @@ export const STORE_SETTINGS = 'settings';
  * the page's id. This device's own: never exported.
  */
 export const STORE_PAGE_STATE = 'page_state';
+/**
+ * The account's folders (feature F): one level, a page in one folder or
+ * none. Synced and exported like pages, removals as tombstones.
+ */
+export const STORE_FOLDERS = 'folders';
 export const SETTINGS_KEY = 'global';
 
 // Character limits, shown as counters in the save dialog (Resolved 29,
@@ -34,6 +41,33 @@ export const MEMO_MAX = 1000;
 export const ENTRY_LIMIT = 10000;
 /** The error savePage and applyImport throw at ENTRY_LIMIT. */
 export const FULL_ERROR = 'list full';
+/**
+ * A folder's name, in characters: as long as Danbooru lets a favorite
+ * group's be (favorite_group.rb at 863ec6c).
+ */
+export const FOLDER_NAME_MAX = 170;
+/**
+ * Folders past which Move to folder… offers a field that finds one by
+ * name (final review FR4, user decision 2026-12-05): 300 folders made a
+ * list 9,777px long.
+ */
+export const FOLDER_PICK_FILTER_FROM = 12;
+/** Folders per account, removals not counted (feature F). */
+export const FOLDER_LIMIT = 1000;
+/** The error the folder functions throw at FOLDER_LIMIT. */
+export const FOLDERS_FULL_ERROR = 'folders full';
+/**
+ * The error the folder functions throw for a folder that is not the
+ * account's live folder: removed, or never there.
+ */
+export const FOLDER_GONE_ERROR = 'folder not found';
+/** The error createFolder and renameFolder throw for a name left empty. */
+export const FOLDER_NAME_EMPTY_ERROR = 'folder name empty';
+/**
+ * The error they throw for a name another live folder of the account has,
+ * letter case aside (folderNameKey).
+ */
+export const FOLDER_EXISTS_ERROR = 'folder exists';
 /**
  * Pages one account can watch for new items (feature C): each costs a
  * request at most every ten minutes, when the list or the panel opens.
@@ -489,6 +523,20 @@ export const IMPORT_MAX_ENTRIES = 50000;
 export const IMPORT_MAX_VALUES = 20 * IMPORT_MAX_ENTRIES;
 export const IMPORT_MAX_URL = 8192;
 /**
+ * Folder records a file may hold, removals included (final review FR2):
+ * room for FOLDER_LIMIT live folders and the removals of years, while a
+ * flood of removals is turned away before it is kept for a year.
+ */
+export const IMPORT_MAX_FOLDERS = 10 * FOLDER_LIMIT;
+/**
+ * Folder removals an account keeps: past them the oldest go
+ * (removalsPastKeep), so that its folder records, FOLDER_LIMIT live ones
+ * included, always fit in its own Backup and synced file (review of FR2:
+ * a file at the limit, then one folder made, left the Backup unreadable
+ * and sync stuck).
+ */
+export const FOLDER_REMOVAL_KEEP = IMPORT_MAX_FOLDERS - FOLDER_LIMIT;
+/**
  * How much of a text field is read before cleaning, as a multiple of its
  * limit in characters: room for characters two code units long and for
  * what cleaning drops, while a field millions of characters long (from a
@@ -515,6 +563,13 @@ export const IMPORT_LIST_MAX = 20;
  * review R40).
  */
 export const IMPORT_ADD_CHUNK = 200;
+/**
+ * The folder every Add import puts its pages in, whoever's file it is
+ * (feature F, F-7, F-14): the live folder of this name, letter case aside
+ * (folderNameKey), or a new one at the top of the list. Renamed or
+ * removed, the next Add makes another.
+ */
+export const IMPORT_FOLDER_NAME = 'Imported';
 /** Pause after typing or pasting before the text is read. */
 export const IMPORT_PASTE_DELAY_MS = 250;
 /** Why an imported entry was left out, as the preview says it. */
@@ -528,6 +583,8 @@ export const IMPORT_REASONS = Object.freeze({
   self: 'the list page itself',
   malformed: 'malformed',
   duplicate: 'duplicates',
+  folder: 'malformed folders',
+  folderDuplicate: 'duplicate folders',
 });
 
 // Characters that must stay percent-encoded when a URL part is shown
@@ -587,6 +644,10 @@ export const LONG_PRESS_MS = 1200;
 // DOUBLE_CLICK_MS but within the system's (500 ms by default on Windows),
 // which landed on the dialog the first click opened (final review R21).
 export const BACKDROP_GRACE_MS = 500;
+// How far from the first the second press of a double click or tap may
+// land and still count as its second half (the panel's folder changes,
+// final review FR6); a press farther off is another press.
+export const DOUBLE_PRESS_SLOP_PX = 24;
 export const QUICK_SAVED_MS = 600;
 export const TOAST_ID = 'pfp-toast';
 // The least a toast stays: a notice, an error or a long notice. A longer
@@ -689,3 +750,14 @@ export const DEVICE_FLOW_MAX_MS = 15 * 60 * 1000;
 export const SYNC_EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 /** The settings row key that a sync hint was dismissed for an account. */
 export const SYNC_HINT_KEY = 'syncHintDismissed';
+/**
+ * The settings row key of an account's recent folders on this browser:
+ * the ids of the folders pages last went into, newest first (feature F,
+ * F.5d: the strip of folders a drag shows). Never exported or synced.
+ */
+export const RECENT_FOLDERS_KEY = 'recentFolders';
+/** How many recent folders a browser keeps for an account. */
+export const RECENT_FOLDERS_MAX = 10;
+
+/** How long a Copy button says "Copied" (the memo panel, the memo band). */
+export const COPIED_MS = 1500;

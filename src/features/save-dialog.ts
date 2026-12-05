@@ -2,14 +2,26 @@
 import {
   BACKDROP_GRACE_MS,
   DIALOG_ID,
+  FOLDER_GONE_ERROR,
+  FOLDER_NAME_EMPTY_ERROR,
+  FOLDER_NAME_MAX,
+  FOLDERS_FULL_ERROR,
   LOG_PREFIX,
   MEMO_MAX,
   REJECT_MESSAGES,
   TITLE_MAX,
   URL_CHECK_DELAY_MS,
 } from '../config';
+import {
+  byId,
+  cleanFolderName,
+  folderNameKey,
+  foldersInOrder,
+  resolveFolder,
+} from '../model/folder';
+import type {FolderRecord} from '../model/folder';
 import {isLatest, LATEST_LABELS, latestKind, withLatest} from '../model/latest';
-import {isTagMemoOn, isWatched} from '../model/record';
+import {isPinned, isTagMemoOn, isWatched} from '../model/record';
 import type {PageRecord} from '../model/record';
 import {classify, sanitizeUrl, toSitePath} from '../model/url';
 import type {SanitizedUrl} from '../model/url';
@@ -17,6 +29,7 @@ import {getCurrentUser} from '../model/user';
 import type {User} from '../model/user';
 import {watchedNoun, watchProblem} from '../model/watch';
 import {app, notifyPagesChanged, overlays} from '../registry';
+import {listAllFolders} from '../storage/folders';
 import {
   defaultSaveUrl,
   findSavedPage,
@@ -48,6 +61,11 @@ import {tagFromSavedUrl} from './tag-memo/parse';
 /** Set while a dialog is being prepared, so a double press opens one. */
 let saveDialogPending = false;
 
+/** The Folder choice of no folder. */
+const NO_FOLDER = '';
+/** The Folder choice that names a new folder: no folder id has a space. */
+const NEW_FOLDER = 'new folder';
+
 export function closeSaveDialog(): void {
   if (overlays.dialogClose) overlays.dialogClose();
 }
@@ -67,18 +85,33 @@ export async function openSaveDialog({
   title = '',
   memo = '',
   editable = false,
+  folderId = null,
+  focus = 'title',
 }: {
   url?: SanitizedUrl | '';
   title?: string;
   memo?: string;
   editable?: boolean;
+  /**
+   * The folder a new page starts in (the list page's New inside a
+   * folder; final review FR7); an edit keeps the page's own.
+   */
+  folderId?: string | null;
+  /**
+   * The field the focus starts in: the memo for the memo band's Edit,
+   * at its end (user request, 2026-12-05).
+   */
+  focus?: 'title' | 'memo';
 } = {}): Promise<void> {
   const user = getCurrentUser();
   if (!user || saveDialogPending || isOverlayOpen()) return;
   if (!url && !editable) return;
   saveDialogPending = true;
   try {
-    const existing = url ? await findSavedPage(user.id, url) : null;
+    const [existing, folders] = await Promise.all([
+      url ? findSavedPage(user.id, url) : null,
+      listAllFolders(user.id),
+    ]);
     if (!isOverlayOpen()) {
       renderSaveDialog(user, {
         url,
@@ -86,6 +119,9 @@ export async function openSaveDialog({
         memo,
         existing,
         editable,
+        folders,
+        folderId,
+        focus,
       });
     }
   } catch (err) {
@@ -119,7 +155,7 @@ export function makeField(
  * @param field
  * @param max The field's maxlength.
  */
-function makeCounter(
+export function makeCounter(
   field: HTMLInputElement | HTMLTextAreaElement,
   max: number,
 ): HTMLElement {
@@ -150,12 +186,20 @@ function renderSaveDialog(
     memo,
     existing,
     editable,
+    folders,
+    folderId,
+    focus,
   }: {
     url: SanitizedUrl | '';
     title: string;
     memo: string;
     existing: PageRecord | null;
     editable: boolean;
+    /** The account's folders, removed ones included. */
+    folders: FolderRecord[];
+    /** Where a new page starts (null for no folder). */
+    folderId: string | null;
+    focus: 'title' | 'memo';
   },
 ): void {
   ensureStyles();
@@ -175,6 +219,78 @@ function renderSaveDialog(
     maxlength: MEMO_MAX,
   });
   memoInput.value = isEdit ? existing.memo : memo;
+  // The folder it is in or goes into (feature F, F.4): none, a live
+  // folder in the list's order, or a new one named below and made only
+  // when the page is saved, so a dialog closed makes none (F-16).
+  const liveFolders = foldersInOrder(folders);
+  const allFolders = byId(folders);
+  /** The choice that means where the record is now. */
+  const folderOf = (record: PageRecord) =>
+    resolveFolder(allFolders, record.folderId) ?? NO_FOLDER;
+  const folderSelect = makeElement(
+    'select',
+    {
+      name: 'folder',
+      onchange: onFolderChange,
+      // How the last pick was made: a key steps through the options, each
+      // a change, so only a pointer's pick takes the focus to the name.
+      onkeydown: () => (pickedByKey = true),
+      onpointerdown: () => (pickedByKey = false),
+    },
+    [
+      makeElement('option', {value: NO_FOLDER, text: 'No folder (Unfiled)'}),
+      ...liveFolders.map(folder =>
+        makeElement('option', {value: folder.id, text: folder.name}),
+      ),
+      makeElement('option', {value: NEW_FOLDER, text: 'New folder…'}),
+    ],
+  );
+  /** Where the record is: a new page in none. */
+  const firstFolder = isEdit ? folderOf(existing) : NO_FOLDER;
+  /**
+   * What the choice shows as it opens: where the record is, or for a new
+   * page the folder it was asked for (the list page's New inside a
+   * folder, final review FR7), which a new page is then saved into.
+   */
+  const openedFolder = isEdit
+    ? firstFolder
+    : (resolveFolder(allFolders, folderId ?? undefined) ?? NO_FOLDER);
+  folderSelect.value = openedFolder;
+  /** The choice that moves nothing: the record's own folder. */
+  let folderStart = firstFolder;
+  /** The choice as it stands untouched (a twin shows its own folder). */
+  const untouchedFolder = () => (twin ? folderStart : openedFolder);
+  let folderTouched = false;
+  let pickedByKey = false;
+  /** Whether the form error is about the folder, which a new pick clears. */
+  let folderErrorShown = false;
+  const folderNameInput = makeElement('input', {
+    type: 'text',
+    name: 'folderName',
+    maxlength: FOLDER_NAME_MAX,
+    autocomplete: 'off',
+    oninput: onFolderNameInput,
+  });
+  // A name a folder has already: the page goes into that one (F-8).
+  // A pinned page moved goes to the top of its new place unpinned, as
+  // every move puts it: said before Update, and after (final review FR24).
+  const pinNote = makeElement('p', {
+    className: 'pfp-field-note pfp-pin-note',
+    'aria-live': 'polite',
+    hidden: true,
+  });
+  const folderNote = makeElement('p', {
+    className: 'pfp-field-note pfp-folder-note',
+    'aria-live': 'polite',
+    hidden: true,
+  });
+  const folderNameField = makeField(
+    'label',
+    'New folder name',
+    folderNameInput,
+    makeCounter(folderNameInput, FOLDER_NAME_MAX),
+  );
+  folderNameField.hidden = true;
   // A forum topic is saved to open at its newest page, and a report
   // running up to today to end on the latest date, unless the box below
   // is unticked (Resolved 34, 48).
@@ -304,6 +420,10 @@ function renderSaveDialog(
         titleInput,
         makeCounter(titleInput, TITLE_MAX),
       ),
+      makeField('label', 'Folder', folderSelect),
+      folderNameField,
+      folderNote,
+      pinNote,
       makeField('label', 'Memo', memoInput, makeCounter(memoInput, MEMO_MAX)),
       makeField(
         urlInput ? 'label' : 'div',
@@ -361,6 +481,101 @@ function renderSaveDialog(
   function setMessage(node: HTMLElement, message: string) {
     node.textContent = message;
     node.hidden = !message;
+  }
+
+  /** @return The live folder the typed new name is already, if any. */
+  function folderNamedHere() {
+    const name = cleanFolderName(folderNameInput.value);
+    const key = name && folderNameKey(name);
+    return key
+      ? liveFolders.find(folder => folderNameKey(folder.name) === key)
+      : undefined;
+  }
+
+  /**
+   * A folder removed while the dialog was open is not offered again: the
+   * choice falls back to the first, no folder.
+   * @param id
+   */
+  function dropFolderOption(id: string) {
+    for (const option of [...folderSelect.options]) {
+      if (option.value === id) option.remove();
+    }
+    const at = liveFolders.findIndex(folder => folder.id === id);
+    if (at >= 0) liveFolders.splice(at, 1);
+    showTwinNote();
+  }
+
+  function showFolderError(message: string) {
+    setMessage(formError, message);
+    folderErrorShown = true;
+  }
+
+  function onFolderChange() {
+    folderTouched = true;
+    const naming = folderSelect.value === NEW_FOLDER;
+    folderNameField.hidden = !naming;
+    onFolderNameInput();
+    if (naming && !pickedByKey) folderNameInput.focus();
+  }
+
+  function onFolderNameInput() {
+    folderNameInput.removeAttribute('aria-invalid');
+    if (folderErrorShown) {
+      setMessage(formError, '');
+      folderErrorShown = false;
+    }
+    const held =
+      folderSelect.value === NEW_FOLDER ? folderNamedHere() : undefined;
+    setMessage(
+      folderNote,
+      held ? `You have a folder named "${held.name}": it goes in there.` : '',
+    );
+    showTwinNote();
+    showPinNote();
+  }
+
+  /** The record a save changes, when it is one already saved. */
+  function savedRecord(): PageRecord | null {
+    return twin ? twin.page : existing;
+  }
+
+  /** @return Whether the save takes a pinned page to another folder. */
+  function unpins(): boolean {
+    const record = savedRecord();
+    return record !== null && isPinned(record) && folderChange()?.name !== null;
+  }
+
+  function showPinNote() {
+    // A twin's note says it already.
+    setMessage(pinNote, !twin && unpins() ? 'Moving it unpins it.' : '');
+  }
+
+  /**
+   * The folder change to save, if any, and the name of where the page
+   * goes then ('' for no folder); null when the new name is empty.
+   */
+  function folderChange(): {
+    fields: {folderId?: string | null; folderName?: string};
+    name: string | null;
+  } | null {
+    if (folderSelect.value === NEW_FOLDER) {
+      const name = cleanFolderName(folderNameInput.value);
+      if (!name) return null;
+      const held = folderNamedHere();
+      // The folder the record is in already: nothing moves (placedIn).
+      if (held && held.id === folderStart) return {fields: {}, name: null};
+      return {
+        fields: {folderName: folderNameInput.value},
+        name: held?.name ?? name,
+      };
+    }
+    if (folderSelect.value === folderStart) return {fields: {}, name: null};
+    const folder = liveFolders.find(each => each.id === folderSelect.value);
+    return {
+      fields: {folderId: folder?.id ?? null},
+      name: folder?.name ?? '',
+    };
   }
 
   function updateButtons() {
@@ -448,10 +663,12 @@ function renderSaveDialog(
     twin = next;
     primary.textContent = twin ? 'Move it here' : isEdit ? 'Update' : 'Save';
     twinNote.hidden = !twin;
+    // The twin keeps its folder unless another is picked.
+    folderStart = twin ? folderOf(twin.page) : firstFolder;
+    if (!folderTouched) folderSelect.value = untouchedFolder();
+    showTwinNote();
+    showPinNote();
     if (twin) {
-      twinNote.textContent =
-        `${twinMessage(twin)} Moving it here keeps its memo, place and ` +
-        'pin.';
       if (memoInput.value.trim() === '' && twin.page.memo) {
         setMemo(twin.page.memo);
         prefilledMemo = twin.page.memo;
@@ -462,6 +679,26 @@ function renderSaveDialog(
       if (memoInput.value === prefilledMemo) setMemo('');
       prefilledMemo = null;
     }
+  }
+
+  /**
+   * What moving the twin here keeps: all of its place, unless another
+   * folder is picked, which takes it to the top of that one, unpinned.
+   */
+  function showTwinNote() {
+    if (!twin) return;
+    const folder = folderChange();
+    const keeps =
+      folder?.name === null
+        ? 'keeps its memo, folder, place and pin.'
+        : folder === null
+          ? 'keeps its memo and puts it in the new folder.'
+          : folder.name
+            ? `keeps its memo and puts it at the top of "${folder.name}"` +
+              (isPinned(twin.page) ? ', unpinned.' : '.')
+            : 'keeps its memo and takes it out of its folder' +
+              (isPinned(twin.page) ? ', unpinned.' : '.');
+    twinNote.textContent = `${twinMessage(twin)} Moving it here ${keeps}`;
   }
 
   function scheduleUrlCheck() {
@@ -499,6 +736,13 @@ function renderSaveDialog(
   async function onSubmit(event: Event) {
     event.preventDefault();
     if (busy || checkedUrl === null) return;
+    const folder = folderChange();
+    if (!folder) {
+      showFolderError('Give the new folder a name.');
+      folderNameInput.setAttribute('aria-invalid', 'true');
+      folderNameInput.focus();
+      return;
+    }
     setBusy(true);
     const fields = {
       url: checkedUrl,
@@ -509,32 +753,64 @@ function renderSaveDialog(
       ...(tagMemoField.hidden || tagMemoBox.disabled
         ? {}
         : {tagMemo: tagMemoBox.checked}),
+      ...folder.fields,
     };
     try {
       const moved = twin;
+      // Whether the write unpinned it, as stored then (review of FR24).
+      const report = {unpinned: false};
       if (isEdit) {
-        await updatePage(user.id, existing.id, fields);
+        await updatePage(user.id, existing.id, fields, report);
       } else if (moved) {
         // The twin's record takes this URL: its place, pin and dates stay.
-        await updatePage(user.id, moved.page.id, fields);
+        await updatePage(user.id, moved.page.id, fields, report);
       } else {
         await savePage(user.id, fields);
       }
       const unwatched = !watchNote.hidden;
+      const {unpinned} = report;
       close();
+      const into =
+        folder.name === null
+          ? ''
+          : (folder.name
+              ? ` Moved to "${folder.name}".`
+              : ' Moved out of its folder.') +
+            (unpinned ? ' No longer pinned.' : '');
       showToast(
         isEdit
-          ? unwatched
-            ? 'Updated. No longer watched.'
-            : 'Updated.'
+          ? `Updated.${into}${unwatched ? ' No longer watched.' : ''}`
           : moved
-            ? `Moved here from its ${moved.kind} page.`
-            : 'Saved to Favorite Pages.',
+            ? `Moved here from its ${moved.kind} page.${into}`
+            : folder.name
+              ? `Saved to Favorite Pages, in "${folder.name}".`
+              : 'Saved to Favorite Pages.',
       );
       notifyPagesChanged();
     } catch (err) {
       console.error(LOG_PREFIX, err);
-      setMessage(formError, describeError(err));
+      const message = (err as {message?: unknown} | null)?.message;
+      if (message === FOLDER_GONE_ERROR) {
+        const gone = folderSelect.value;
+        if (gone !== NO_FOLDER && gone !== NEW_FOLDER) dropFolderOption(gone);
+        // Back to where the page is, not to the first choice: an Update
+        // then moves nothing it was not asked to (final review FR24).
+        const stays = [...folderSelect.options].some(
+          option => option.value === folderStart,
+        );
+        folderSelect.value = stays ? folderStart : NO_FOLDER;
+        folderNameField.hidden = folderSelect.value !== NEW_FOLDER;
+        showTwinNote();
+        showPinNote();
+        showFolderError(`${describeError(err)} Pick another.`);
+      } else if (
+        message === FOLDERS_FULL_ERROR ||
+        message === FOLDER_NAME_EMPTY_ERROR
+      ) {
+        showFolderError(describeError(err));
+      } else {
+        setMessage(formError, describeError(err));
+      }
       setBusy(false);
     }
   }
@@ -599,7 +875,8 @@ function renderSaveDialog(
     const typed =
       titleInput.value !== opened.title ||
       (memoInput.value !== opened.memo && memoInput.value !== prefilledMemo) ||
-      (urlInput !== null && urlInput.value !== opened.url);
+      (urlInput !== null && urlInput.value !== opened.url) ||
+      folderSelect.value !== untouchedFolder();
     if (!typed) {
       close();
       return;
@@ -654,6 +931,13 @@ function renderSaveDialog(
   showOverlay(overlay);
   stopFitting = fitToVisualViewport(overlay);
   stopKeys = holdKeys(overlay, () => void closeAsked());
-  titleInput.focus();
-  titleInput.select();
+  if (focus === 'memo') {
+    const end = memoInput.value.length;
+    memoInput.focus();
+    memoInput.setSelectionRange(end, end);
+    memoInput.scrollTop = memoInput.scrollHeight;
+  } else {
+    titleInput.focus();
+    titleInput.select();
+  }
 }

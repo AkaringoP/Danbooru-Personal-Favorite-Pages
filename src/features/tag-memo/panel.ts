@@ -1,7 +1,7 @@
 // Tag memo flags (A2.11): the memo panel under the row of flags, and the
 // name line's words. Not a dialog: the tag box keeps its focus and caret,
 // as every control here refuses focus on mousedown.
-import {LOG_PREFIX} from '../../config';
+import {COPIED_MS, LOG_PREFIX} from '../../config';
 import {openableUrl} from '../../model/latest';
 import type {UserId} from '../../model/user';
 import {makeElement} from '../../ui/dom';
@@ -10,9 +10,6 @@ import {showToast} from '../../ui/toast';
 import {removeSavedPage} from '../remove-page';
 import {openSaveDialog} from '../save-dialog';
 import type {TagMemo} from './memo-index';
-
-/** How long Copy memo says "Copied". */
-const COPIED_MS = 1500;
 
 const CATEGORY_NAMES = new Map<number, string>([
   [0, 'General'],

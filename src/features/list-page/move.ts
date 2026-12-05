@@ -6,6 +6,12 @@ import type {UserId} from '../../model/user';
 import {reorderPages} from '../../storage/pages';
 
 /**
+ * What a move places: a page, or at the top of the list a folder (feature
+ * F), which share one order there.
+ */
+export type MoveEntry = Pick<ActiveRecord, 'id' | 'sortOrder' | 'pinned'>;
+
+/**
  * sortOrder for a page dropped between two neighbours (either may be null
  * at an end), or null when there is no number left between the two: they
  * share a place (two devices each put a page there), or were halved down
@@ -32,7 +38,7 @@ export function sortOrderBetween(
  * @return Inclusive positions.
  */
 export function partBounds(
-  ordered: ActiveRecord[],
+  ordered: MoveEntry[],
   index: number,
 ): {start: number; end: number} {
   const pinnedCount = ordered.filter(isPinned).length;
@@ -53,7 +59,7 @@ export function partBounds(
  * @return Page ids with their new sortOrder.
  */
 export function planMove(
-  group: ActiveRecord[],
+  group: MoveEntry[],
   from: number,
   to: number,
 ): Array<[id: string, sortOrder: number]> {
@@ -128,9 +134,9 @@ export function moveRequest(
  *     when either page is gone or the two are in different parts now.
  */
 export function placeMove(
-  ordered: ActiveRecord[],
+  ordered: MoveEntry[],
   {id, target, side}: MoveRequest,
-): {group: ActiveRecord[]; from: number; to: number} | null {
+): {group: MoveEntry[]; from: number; to: number} | null {
   const from = ordered.findIndex(page => page.id === id);
   const at = ordered.findIndex(page => page.id === target);
   if (
@@ -162,7 +168,7 @@ export function placeMove(
  */
 export async function movePage(
   userId: UserId,
-  group: ActiveRecord[],
+  group: MoveEntry[],
   from: number,
   to: number,
 ): Promise<void> {

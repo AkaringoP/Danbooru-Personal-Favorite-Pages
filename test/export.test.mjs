@@ -130,6 +130,56 @@ test('Download gives the Sync file, closes the dialog and toasts',
       assert.equal(pfp.$('#pfp-toast').textContent, 'Downloaded.');
     });
 
+const LIMIT = 20 * 1024 * 1024;
+
+test('a list that Import reads back has no size warning and a spaced file',
+    async () => {
+      const pfp = await openExport();
+      assert.equal(pfp.$('.pfp-export-warning').hidden, true);
+      button(pfp, 'Download').click();
+      assert.match(await blobText(pfp, pfp.blobs[0]), /\n "pages": \[/);
+    });
+
+test('a Backup that fits Import only on one line is written on one line, ' +
+    'with no warning', async () => {
+  // The spacing adds a line and a space to each value: about a third of a
+  // list of 10,000 pages (worst-case check, 2026-12-05).
+  const one = [{url: '/posts?tags=cat', title: 'Cats', memo: 'x'}];
+  const probe = await openList({}, one);
+  const user = probe.probe('getCurrentUser')();
+  const records = await probe.probe('listAllRecords')(1);
+  const compact = (memo) => JSON.stringify(probe.probe('exportData')(user,
+      records.map((record) => ({...record, memo})),
+      {kind: 'sync', includeMemos: true}, [])).length;
+  const memo = 'x'.repeat(LIMIT - (compact('') + 10));
+  assert.ok(compact(memo) <= LIMIT);
+  probe.close();
+  const pfp = await openExport({}, [{...one[0], memo}]);
+  assert.equal(pfp.$('.pfp-export-warning').hidden, true);
+  button(pfp, 'Download').click();
+  const text = await blobText(pfp, pfp.blobs[0]);
+  assert.equal(text.includes('\n'), false);
+  assert.ok(text.length <= LIMIT);
+});
+
+test('a Backup too large for Import says so, and can still be written',
+    async () => {
+      const memo = 'x'.repeat(LIMIT + 1024 * 1024);
+      const pfp = await openExport({},
+          [{url: '/posts?tags=cat', title: 'Cats', memo}]);
+      const warning = pfp.$('.pfp-export-warning');
+      assert.equal(warning.hidden, false);
+      assert.equal(warning.textContent, 'Too large to import again: Import ' +
+          'reads at most 20 MB, and this is 21.0 MB. Remove some pages or ' +
+          'shorten long memos and addresses.');
+      // Share without memos fits: the warning goes.
+      choose(pfp, 'share');
+      assert.equal(warning.hidden, true);
+      choose(pfp, 'sync');
+      assert.equal(warning.hidden, false);
+      assert.equal(button(pfp, 'Download').disabled, false);
+    });
+
 test('Download of a Share export leaves out removals and memos', async () => {
   const pfp = await openExport();
   const names = watchDownloads(pfp);

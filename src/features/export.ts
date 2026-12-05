@@ -1,11 +1,18 @@
 // The list page's Export (phase 2, T2.4 #8; PLAN D10).
-import {EXPORT_FILE_PREFIX, EXPORT_SCHEMA_VERSION, LOG_PREFIX} from '../config';
+import {
+  EXPORT_FILE_PREFIX,
+  EXPORT_SCHEMA_VERSION,
+  IMPORT_MAX_CHARS,
+  LOG_PREFIX,
+} from '../config';
+import {byId, isActiveFolder, type FolderRecord} from '../model/folder';
 import {localDate} from '../model/latest';
-import {sortPages} from '../model/order';
+import {listOrder, sortPages} from '../model/order';
 import {isActive, isPinned, isTagMemoOn, isWatched} from '../model/record';
 import type {PageRecord} from '../model/record';
 import {classify} from '../model/url';
 import type {User} from '../model/user';
+import {listAllFolders} from '../storage/folders';
 import {listAllRecords} from '../storage/pages';
 import {describeError, isOverlayOpen, makeElement} from '../ui/dom';
 import {openModal} from '../ui/modal';
@@ -15,38 +22,51 @@ import {showToast} from '../ui/toast';
 /**
  * The export file (D10). Backup takes every record, removals
  * (tombstones) included, so another device can follow edits, moves and
- * removals. Pins travel too (Resolved 52). `type` is informative: an
- * import works it out again from the URL.
- * Share takes the saved pages alone, in the list's order, each an
- * address and a title, memos only on request: no ids, places, pins,
- * times or account id (final review R12), which another user's Add has
- * no use for and which would help anyone write a file that changes this
- * account's list.
+ * removals. Pins travel too (Resolved 52), and so do the folders, removed
+ * ones included, with each page's folder (feature F). `type` is
+ * informative: an import works it out again from the URL.
+ * Share takes the saved pages alone, in the list's order (each folder's
+ * pages where the folder stands, feature F), each an address and a title,
+ * memos only on request: no ids, places, pins, times, folders or account
+ * id (final review R12; F-7), which another user's Add has no use for and
+ * which would help anyone write a file that changes this account's list.
  * @param user
  * @param records Every record of the account.
  * @param options `kind` is 'sync' or 'share'; `includeMemos` matters for
- *     Share only.
+ *     Share only; `only` takes just these pages, in this order (Export
+ *     selected…, F-15).
+ * @param folders Every folder of the account.
  */
 export function exportData(
   user: User,
   records: PageRecord[],
-  {kind, includeMemos}: {kind: string; includeMemos: boolean},
+  {
+    kind,
+    includeMemos,
+    only,
+  }: {kind: string; includeMemos: boolean; only?: readonly string[]},
+  folders: readonly FolderRecord[] = [],
 ) {
-  const saved = sortPages(records.filter(isActive), 'custom', 'asc');
   if (kind !== 'sync') {
+    const active = records.filter(isActive);
+    const byPage = byId(active);
+    const shared = only
+      ? only.flatMap(id => byPage.get(id) ?? [])
+      : listOrder(active, byId(folders));
     return {
       schema_version: EXPORT_SCHEMA_VERSION,
       exported_at: new Date().toISOString(),
       user_name: user.name,
       kind,
-      pages: saved.map(record => ({
+      pages: shared.map(record => ({
         url: record.url,
         title: record.title,
         ...(includeMemos ? {memo: record.memo} : {}),
       })),
     };
   }
-  // Saved pages in the list's order, then the removals.
+  // Saved pages by place, then the removals.
+  const saved = sortPages(records.filter(isActive), 'custom', 'asc');
   const taken = [...saved, ...records.filter(record => !isActive(record))];
   return {
     schema_version: EXPORT_SCHEMA_VERSION,
@@ -66,9 +86,32 @@ export function exportData(
       tagMemo: isTagMemoOn(record),
       // Always written too; Add ignores it, Sync takes the newer side.
       watch: isWatched(record),
+      // Only when the record has them: a page never filed reads as in no
+      // folder from a file that has `folders` (F-13).
+      ...(record.folderId === undefined ? {} : {folderId: record.folderId}),
+      ...(record.folderAt === undefined ? {} : {folderAt: record.folderAt}),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       deletedAt: record.deletedAt,
+    })),
+    // Always written, empty or not: a file without it is from before
+    // folders, and the device that reads it keeps its own (F.1).
+    folders: [
+      ...[...folders.filter(isActiveFolder)].sort(
+        (a, b) => a.sortOrder - b.sortOrder,
+      ),
+      ...folders.filter(folder => !isActiveFolder(folder)),
+    ].map(folder => ({
+      id: folder.id,
+      name: folder.name,
+      sortOrder: folder.sortOrder,
+      pinned: isPinned(folder),
+      createdAt: folder.createdAt,
+      updatedAt: folder.updatedAt,
+      deletedAt: folder.deletedAt,
+      ...(folder.mergedInto === undefined
+        ? {}
+        : {mergedInto: folder.mergedInto}),
     })),
   };
 }
@@ -93,13 +136,55 @@ export function exportFileName(user: {name: string}, kind: string): string {
  * a file download, or the clipboard for pasting into Import on another
  * device. The file is built inside the button press, which the clipboard
  * needs to be allowed. (No system share sheet: user decision, 2026-11-01.)
+ * With `only`, Export selected… (F-15): those pages as Share takes them,
+ * memos on request; Backup means the whole list, so it is not offered.
  * @param user
+ * @param options `only` the selected pages, in the list's order.
  */
-export async function openExportDialog(user: User): Promise<void> {
+/**
+ * @param data What exportData answered.
+ * @return The file's text: one value a line, to be read, while that fits
+ *     what Import reads (IMPORT_MAX_CHARS); else on one line, which takes
+ *     a list of 10,000 pages about a third less (worst-case check,
+ *     2026-12-05).
+ */
+export function exportText(data: ReturnType<typeof exportData>): string {
+  const spaced = JSON.stringify(data, null, 1);
+  return spaced.length <= IMPORT_MAX_CHARS ? spaced : JSON.stringify(data);
+}
+
+/**
+ * @param records
+ * @param folders
+ * @return Whether an export of these is sure to fit IMPORT_MAX_CHARS on
+ *     one line, without building it: every text written twice over (JSON
+ *     escapes a quote as two characters) and room for the other fields.
+ */
+function surelyFits(
+  records: readonly PageRecord[],
+  folders: readonly FolderRecord[],
+): boolean {
+  let bound = 0;
+  for (const record of records) {
+    bound +=
+      2 * (record.url.length + record.title.length + record.memo.length) + 600;
+  }
+  for (const folder of folders) bound += 2 * folder.name.length + 300;
+  return bound <= IMPORT_MAX_CHARS;
+}
+
+export async function openExportDialog(
+  user: User,
+  {only}: {only?: readonly string[]} = {},
+): Promise<void> {
   if (isOverlayOpen()) return;
   let records: PageRecord[];
+  let folders: FolderRecord[];
   try {
-    records = await listAllRecords(user.id);
+    [records, folders] = await Promise.all([
+      listAllRecords(user.id),
+      listAllFolders(user.id),
+    ]);
   } catch (err) {
     console.error(LOG_PREFIX, err);
     showToast(describeError(err), {error: true});
@@ -107,6 +192,8 @@ export async function openExportDialog(user: User): Promise<void> {
   }
   const active = records.filter(isActive);
   const removed = records.length - active.length;
+  const live = new Set(active.map(record => record.id));
+  const picked = only?.filter(id => live.has(id));
   const option = (value: string, label: string, hint: string) =>
     makeElement(
       'label',
@@ -146,24 +233,50 @@ export async function openExportDialog(user: User): Promise<void> {
   const memoField = makeElement(
     'label',
     {
-      className: 'pfp-check pfp-choice-sub',
+      className: picked ? 'pfp-check' : 'pfp-check pfp-choice-sub',
     },
     [memoBox, 'Include memos'],
   );
   const summary = makeElement('p', {className: 'pfp-export-summary'});
+  // A file Import could not read back (user request, 2026-12-05, after
+  // the worst-case check): it is still written, as a copy is better than
+  // none, but the dialog says so first.
+  const sizeWarning = makeElement('p', {
+    className: 'pfp-export-warning',
+    hidden: true,
+  });
+  const sizes = new Map<string, number>();
+  const fits = surelyFits(records, folders);
+
+  /** @return The one-line size of the export picked now. */
+  function sizeNow(): number {
+    const key = `${kind()} ${memoBox.checked}`;
+    let size = sizes.get(key);
+    if (size === undefined) {
+      size = JSON.stringify(
+        exportData(
+          user,
+          records,
+          {kind: kind(), includeMemos: memoBox.checked, only: picked},
+          folders,
+        ),
+      ).length;
+      sizes.set(key, size);
+    }
+    return size;
+  }
   const kind = () =>
-    shareOption.querySelector('input')!.checked ? 'share' : 'sync';
+    picked || shareOption.querySelector('input')!.checked ? 'share' : 'sync';
 
   /** @return Built now, for this press. */
   function build(): {name: string; json: string} {
-    const data = exportData(user, records, {
-      kind: kind(),
-      includeMemos: memoBox.checked,
-    });
-    return {
-      name: exportFileName(user, kind()),
-      json: JSON.stringify(data, null, 1),
-    };
+    const data = exportData(
+      user,
+      records,
+      {kind: kind(), includeMemos: memoBox.checked, only: picked},
+      folders,
+    );
+    return {name: exportFileName(user, kind()), json: exportText(data)};
   }
 
   function download() {
@@ -271,36 +384,47 @@ export async function openExportDialog(user: User): Promise<void> {
 
   function update() {
     const sharing = kind() === 'share';
+    const shared = picked ? picked.length : active.length;
     memoField.hidden = !sharing;
     summary.textContent = sharing
-      ? `${countOf(active.length, 'saved page')}, ` +
+      ? `${countOf(shared, 'saved page')}, ` +
         (memoBox.checked ? 'with memos.' : 'without memos.')
       : `${countOf(active.length, 'saved page')}` +
         (removed ? ` and ${countOf(removed, 'removal')}.` : '.');
-    const empty = sharing ? !active.length : !records.length;
+    const empty = sharing ? !shared : !records.length;
     for (const button of actions) button.disabled = empty;
+    const size = fits || empty ? 0 : sizeNow();
+    sizeWarning.hidden = size <= IMPORT_MAX_CHARS;
+    sizeWarning.textContent = sizeWarning.hidden
+      ? ''
+      : 'Too large to import again: Import reads at most 20 MB, and this ' +
+        `is ${(size / 1024 / 1024).toFixed(1)} MB. Remove some pages or ` +
+        'shorten long memos and addresses.';
   }
 
   const close = openModal({
-    heading: 'Export Favorite Pages',
-    body: [
-      makeElement(
-        'div',
-        {
-          className: 'pfp-field',
-          role: 'radiogroup',
-          'aria-label': 'What to export',
-        },
-        [syncOption, shareOption, memoField],
-      ),
-      summary,
-      storageLine,
-    ],
+    heading: picked ? 'Export selected' : 'Export Favorite Pages',
+    body: picked
+      ? [memoField, summary, sizeWarning]
+      : [
+          makeElement(
+            'div',
+            {
+              className: 'pfp-field',
+              role: 'radiogroup',
+              'aria-label': 'What to export',
+            },
+            [syncOption, shareOption, memoField],
+          ),
+          summary,
+          sizeWarning,
+          storageLine,
+        ],
     buttons: actions,
   });
   if (!close) return;
   update();
-  if (storage) {
+  if (storage && !picked) {
     storage.persisted().then(
       persisted => showStorage(persisted),
       err => console.warn(LOG_PREFIX, 'storage state unknown', err),

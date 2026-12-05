@@ -41,11 +41,12 @@ export function outcomeText(outcome: SyncOutcome): string | null {
     case 'failed':
       return null;
     default: {
-      const {added = 0, updated = 0, removed = 0} = outcome.counts;
+      const {added = 0, updated = 0, removed = 0, folders = 0} = outcome.counts;
       const here = [
         added && `${added} added`,
         updated && `${updated} updated`,
         removed && `${removed} removed`,
+        folders && `${countOf(folders, 'folder')} changed`,
       ].filter(Boolean);
       return here.length
         ? `Synced: ${here.join(', ')} here.`

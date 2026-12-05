@@ -4,6 +4,35 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.5.0] - 2026-12-05
+
+Written against Danbooru's code at danbooru/danbooru `863ec6c` (danbooru.donmai.us ran `75c9fe0`, an ancestor, on 2026-12-03).
+
+### Changed: sync and older versions
+- **Update every device you sync.** The synced list now carries folders, in a format v2.4.x cannot read. Once a device with v2.5.0 has synced, a device still on v2.4.x stops syncing and says to update the script; after the update it syncs again, and nothing it held is lost. A Backup from v2.5.0 still imports into v2.4.x, without its folders.
+- On a device that stayed on v2.4.x while another moved to v2.5.0, a change of order or pin made there meanwhile can give way, after its update, to the place another device gave the same page since. Titles, memos and removals are kept as before.
+- The database is now version 4, with a store for folders; your saved pages are unchanged. **Once v2.5.0 has opened it, v2.4.x and older cannot**: going back to an older version leaves the list unreadable until v2.5.0 or later is installed again. A tab still running an older version stops reading the list until it is reloaded.
+
+### Added
+- **Folders**, one level deep, up to 1,000 per account. The save dialog's **Folder** field puts a page in a folder, or in a new one; **New folder** on the list page makes an empty one.
+- On the list page, folders stand among the pages in no folder, in the same order: pin them, drag them, rename or remove them (with every page in them, and **Undo**). A folder's row counts its pages, and those marked NEW or needing a look. Click a folder's name to open it (`/favorite_pages?folder=…`, so **Back** comes out again). **Unfiled** keeps the pages in no folder. The filter searches every folder at once and shows each page's folder.
+- **Move to folder…** in a page's `⋯` and for ticked pages, with a name filter past 12 folders. In custom order, drag a page onto a folder: while you drag, the folders are outlined and your recent folders show in a strip at the top (with **Unfiled** in a folder, to take a page out). A page dragged off the list goes back where it was. A page moved in goes to the top of the folder, unpinned; **Undo** moves it back.
+- Folders can be ticked: **Remove selected** removes them with their pages, **Export selected…** exports their pages. The `▾` by the select-all box ticks **Pages only** or **Folders only**.
+- **Export selected…** shares just the ticked pages, and `Shift`+click ticks a run of rows; on a phone, with one row ticked, slide along the round marks.
+- The quick panel lists folders: `→` or `Enter` opens one, `←` or **All** comes back (on a phone, **Back** too), and typing searches every folder. On a saved page in a folder, it opens in that folder.
+- A Backup and sync carry folders; two folders with one name become one. Share files carry no folders: each folder's pages come where the folder stands. Pages another user's file adds go into a folder named **Imported**.
+- The memo band has **Copy**, and a `▾` when there is more than its line shows. **Edit** opens the save dialog at the end of the memo.
+- Export says when a list is too large to import again (over 20 MB of text), and writes a list that fits only on one line on one line.
+- Help has a topic on folders.
+
+### Changed
+- **New** on the list page is **New page**; in a folder it starts in that folder.
+- Hiding the memo band says it is hidden until you leave the page, and that Settings can turn it off.
+- Custom order rows on a PC are no taller than in the other orders.
+
+### Fixed
+- Your own Backup of a long list in Hangul, kana or other such writing imports from its file: the size limit counted the file's bytes, up to three for each character.
+
 ## [2.4.1] - 2026-12-04
 
 ### Changed

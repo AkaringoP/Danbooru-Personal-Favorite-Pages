@@ -2,6 +2,7 @@
 // and Settings, user request 2026-12-03).
 import {
   ENTRY_LIMIT,
+  FOLDER_LIMIT,
   EXPORT_HOTKEY,
   FILTER_HOTKEY,
   IMPORT_HOTKEY,
@@ -177,7 +178,11 @@ export async function openHelpDialog({
           'A forum post\'s or comment\'s "…" menu has "Save to ' +
             'Favorite Pages" too.',
         ),
-        item('New, above, adds any Danbooru address by hand.'),
+        item('New page, above, adds any Danbooru address by hand.'),
+        item(
+          'The Folder field puts the page in a folder, or in a new one ' +
+            '(New folder…).',
+        ),
         item(
           'A forum topic can open at its latest page, and a report ' +
             'can end on the latest date: tick the box when saving.',
@@ -218,8 +223,10 @@ export async function openHelpDialog({
             'either end.',
         ),
         item(
-          'Tick pages to remove several at once. After ticking a ' +
-            'whole page, "Select all" takes every match, on every page.',
+          'Tick pages to remove, move or export several at once ' +
+            '(Shift+click ticks a run of rows; on a phone, slide along ' +
+            'the round marks). After ticking a whole page, "Select all" ' +
+            'takes every match, on every page.',
         ),
         item(
           'Removing a page asks first; "Don\'t ask again" stops that ' +
@@ -227,10 +234,52 @@ export async function openHelpDialog({
             'the message that follows puts back what was removed.',
         ),
       ]),
+      section('Folders', [
+        item(
+          'Folders hold pages, one level deep: a folder holds no ' +
+            'folder. New folder, above, makes one; so do the save ' +
+            "dialog's Folder field and Move to folder….",
+        ),
+        item(
+          'Open a folder from its name; "Favorite Pages" in the heading ' +
+            'comes back. Unfiled lists only the pages in no folder.',
+        ),
+        item(
+          'The filter searches every folder at once, and shows each ' +
+            "page's folder before its address.",
+        ),
+        item(
+          'To move pages: ⋯ → Move to folder…, or tick them. In Custom ' +
+            'order, drag a page onto a folder, or onto a recent folder ' +
+            'in the strip that shows while you drag; in a folder, drop ' +
+            'it on Unfiled to take it out. A page moved in goes to the ' +
+            'top of the folder, unpinned, and Undo moves it back.',
+        ),
+        item(
+          "A folder's row pins, renames or removes it (on a phone, " +
+            'in ⋯). Removing a folder removes its pages too, and Undo ' +
+            'puts them all back.',
+        ),
+        item(
+          'A ticked folder counts as its pages: Remove selected removes ' +
+            'it with them, Export selected… exports them. The ▾ by the ' +
+            'select-all box ticks pages only or folders only.',
+        ),
+        item(
+          'In the quick panel, → or Enter opens a folder, and ← or All ' +
+            'comes back; typing searches every folder.',
+        ),
+        item(
+          'Folders go with a Backup and with sync, not with Share. Pages ' +
+            "added from another user's file go into a folder named " +
+            'Imported.',
+        ),
+      ]),
       section('Memos', [
         item(
-          'A saved page shows its memo at the top: click it for the ' +
-            'whole memo. Settings can turn it off.',
+          'A saved page shows its memo at the top: ▾ shows the whole ' +
+            'memo, Copy puts it on the clipboard, and Edit opens it to ' +
+            'change. Settings can turn it off.',
         ),
         item(
           'When you upload or edit tags, a tag whose saved wiki or ' +
@@ -331,7 +380,8 @@ export async function openHelpDialog({
         ),
         item(
           'Download the file, or Copy it and paste it into Import on ' +
-            'the other device.',
+            'the other device. Export says so when a list is too large ' +
+            'to import again.',
         ),
         item(
           'Import (',
@@ -340,7 +390,10 @@ export async function openHelpDialog({
             'file, drop it on this page, or paste the text. A preview ' +
             'shows what would change before you Apply.',
         ),
-        item("On a phone, New, Export and Import are in Danbooru's menu (☰)."),
+        item(
+          'On a phone, New page, New folder, Export and Import are in ' +
+            "Danbooru's menu (☰).",
+        ),
         item(
           'Your own Backup merges (the newer change wins), watches ' +
             'included; any other file only adds pages.',
@@ -352,7 +405,10 @@ export async function openHelpDialog({
             'and devices have lists of their own: sync through GitHub, ' +
             'or use Export and Import to carry it over.',
         ),
-        item(`Up to ${limit} pages.`),
+        item(
+          `Up to ${limit} pages and ` +
+            `${FOLDER_LIMIT.toLocaleString('en')} folders.`,
+        ),
         item(
           'Export → Protect asks the browser not to clear the list ' +
             'when disk space runs low. Export now and then to keep a ' +

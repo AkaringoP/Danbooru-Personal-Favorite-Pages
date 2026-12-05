@@ -512,7 +512,8 @@ test('Sync: devices that merge each other\'s lists end with the same list',
       }
     });
 
-test('Add: new pages go in a block under the pinned ones', () => {
+test('Add: new pages go in a block at the top of the folder Imported, ' +
+    'made for them', () => {
   const {fn} = script();
   const records = [
     local(1, {id: 'id-pinned', pinned: true, sortOrder: -3000}),
@@ -537,6 +538,33 @@ test('Add: new pages go in a block under the pinned ones', () => {
   assert.equal(plan.puts[1].id, 'id-removed',
       'a page removed here earlier comes back under its old id');
   assert.match(plan.puts[0].id, /^[0-9a-f-]{36}$/);
+  // F-7, F-14: a folder named Imported, made at the top of the list.
+  const {folder, made} = plan.into;
+  assert.equal(made, true);
+  assert.deepEqual([folder.name, folder.sortOrder, folder.pinned,
+    folder.createdAt, folder.deletedAt], ['Imported', -4000, false, 99, null]);
+  assert.deepEqual(plan.puts.map((r) => [r.folderId, r.folderAt]),
+      [[folder.id, 99], [folder.id, 99]]);
+
+  // One live folder of that name, letter case aside, takes them; a
+  // removed one does not.
+  const folders = [
+    {id: 'f-old', userId: 1, name: 'Imported', sortOrder: 0, pinned: false,
+      createdAt: 1, updatedAt: 1, deletedAt: 5},
+    {id: 'f-live', userId: 1, name: 'IMPORTED', sortOrder: 9000,
+      pinned: true, createdAt: 1, updatedAt: 1, deletedAt: null},
+  ];
+  const into = plain(fn('planAdd')(1, records, incoming, {
+    includeMemos: false, skip: new Set(), now: 99, folders,
+  }));
+  assert.equal(into.into.made, false);
+  assert.equal(into.into.folder.id, 'f-live');
+  assert.ok(into.puts.every((r) => r.folderId === 'f-live'));
+  // Nothing added: no folder.
+  const none = plain(fn('planAdd')(1, records, incoming.slice(1, 2), {
+    includeMemos: false, skip: new Set(), now: 99,
+  }));
+  assert.deepEqual([none.puts, none.into], [[], null]);
   const withMemos = plain(fn('planAdd')(1, [], incoming,
       {includeMemos: true, skip: new Set(), now: 1}));
   assert.deepEqual(withMemos.puts.map((r) => r.memo),
@@ -671,7 +699,8 @@ test('Sync export: every record, removals last; Share: saved pages only',
       const sync = plain(fn('exportData')(ME, records,
           {kind: 'sync', includeMemos: false}));
       assert.deepEqual(Object.keys(sync), ['schema_version', 'exported_at',
-        'user_id', 'user_name', 'kind', 'pages']);
+        'user_id', 'user_name', 'kind', 'pages', 'folders']);
+      assert.deepEqual(sync.folders, [], 'written, empty or not');
       assert.deepEqual([sync.schema_version, sync.user_id, sync.user_name,
         sync.kind], [1, 1, 'tester', 'sync']);
       assert.deepEqual(sync.pages.map((p) => p.id),

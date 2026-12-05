@@ -117,9 +117,9 @@ test('the subnav gets the list actions and Help & Settings opens',
   const labels = pfp.$$('#subnav-menu .pfp-subnav-action')
       .map((button) => button.textContent);
   assert.deepEqual(labels,
-      ['New', 'Export', 'Import', 'Help & Settings']);
+      ['New page', 'New folder', 'Export', 'Import', 'Help & Settings']);
   assert.equal(pfp.$('#pfp-dialog'), null);
-  pfp.$$('#subnav-menu .pfp-subnav-action')[3].click();
+  pfp.$$('#subnav-menu .pfp-subnav-action')[4].click();
   await waitFor(() => pfp.$('#pfp-dialog'));
 });
 
@@ -128,7 +128,8 @@ test('a list with pages leaves every action to the subnav', async () => {
   // in Danbooru's menu on a phone anyway, and so is New, which no longer
   // sits beside the filter there.
   const pfp = await openList(many(1));
-  const actions = ['New', 'Export', 'Import', 'Help & Settings'];
+  const actions =
+      ['New page', 'New folder', 'Export', 'Import', 'Help & Settings'];
   assert.deepEqual(pfp.$$('.pfp-page button')
       .filter((button) => actions.includes(button.textContent)), []);
   assert.deepEqual(
@@ -142,9 +143,11 @@ test('the view settings name their controls and show the order as a chip',
       assert.equal(pfp.$('#pfp-filter').getAttribute('aria-label'), 'Filter');
       assert.equal(pfp.$('#pfp-sort').getAttribute('aria-label'), 'Order');
       assert.deepEqual(
-          pfp.$$('.pfp-status-filters .pfp-chip-toggle').map((chip) =>
-            [chip.querySelector('input').id, chip.textContent]),
-          [['pfp-new-only', 'New items0'], ['pfp-stale-only', 'Stale0']]);
+          pfp.$$('.pfp-status-filters .pfp-chip-toggle')
+              .filter((chip) => !chip.hidden).map((chip) =>
+                [chip.querySelector('input').id, chip.textContent]),
+          [['pfp-new-only', 'New items0'], ['pfp-stale-only', 'Stale0']],
+          'Unfiled only once there are folders');
       const label = () => pfp.$('.pfp-sort-label').textContent;
       const dir = pfp.$('.pfp-sort-dir');
       assert.equal(label(), 'Custom order');
@@ -435,7 +438,7 @@ test('a row remove button confirms by title and removes the page',
 test('the row menu moves a page to the top and the bottom', async () => {
   const pfp = await openList(many(4));
   const labels = openMenu(pfp, 'Page 02').map((item) => item.textContent);
-  assert.deepEqual(labels, ['Move up', 'Move down',
+  assert.deepEqual(labels, ['Move to folder…', 'Move up', 'Move down',
     'Move to previous list page', 'Move to next list page',
     'Move to top of list', 'Move to bottom of list']);
   assert.ok(menuItem(pfp, 'Move to previous list page').disabled);
@@ -508,8 +511,9 @@ test('Escape closes the row menu; other orders have no moves', async () => {
   press(pfp, 'Escape', {target: pfp.$('.pfp-menu')});
   assert.equal(pfp.$('.pfp-menu'), null);
   choose(pfp, pfp.$('#pfp-sort'), 'title');
-  rowFor(pfp, 'Page 01').querySelector('.pfp-row-menu-button').click();
-  assert.equal(pfp.$('.pfp-menu'), null);
+  // Move to folder… only (F-11: the menu is there whatever the order).
+  assert.deepEqual(openMenu(pfp, 'Page 01').map((item) => item.textContent),
+      ['Move to folder…']);
 });
 
 test('the list opens the edit dialog and saves the new title and memo',

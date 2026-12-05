@@ -67,7 +67,7 @@ test('a sealed list opens again with its key, for its account', async () => {
   assert.deepEqual(Object.keys(file).sort(), ['data', 'format', 'keyId',
     'version']);
   assert.equal(file.format, 'pfp-sync');
-  assert.equal(file.version, 1);
+  assert.equal(file.version, 2, 'v2.5.0 writes version 2 (F-6)');
   assert.equal(file.keyId, KEY_A.keyId);
   assert.ok(!sealed.includes('タイトル') && !sealed.includes('xxxx'));
   // gzip first: 5,000 repeated characters take far less room.
@@ -111,8 +111,11 @@ test('a sealed file opens with nothing else', async () => {
   assert.equal(await problem({...KEY_A, keyId: 'cccccccccccccccc'}, 7,
       JSON.stringify({...file, keyId: 'cccccccccccccccc'})), 'corrupt');
   // A newer script's file is never taken for a broken one.
-  assert.equal(await problem(KEY_A, 7, JSON.stringify({...file, version: 2})),
+  assert.equal(await problem(KEY_A, 7, JSON.stringify({...file, version: 3})),
       'version');
+  // The version is bound into the seal: written down, it does not open.
+  assert.equal(await problem(KEY_A, 7, JSON.stringify({...file, version: 1})),
+      'corrupt');
   assert.equal(await problem(KEY_A, 7, '{"pages":[]}'), 'format');
   assert.equal(await problem(KEY_A, 7, 'not json'), 'format');
   assert.equal(await problem(KEY_A, 7, ''), 'format');

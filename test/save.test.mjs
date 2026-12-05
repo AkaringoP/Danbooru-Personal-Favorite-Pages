@@ -234,7 +234,10 @@ test('title and memo are limited to 300 and 1,000 characters', async () => {
   const memo = pfp.$('textarea[name=memo]');
   assert.equal(title.getAttribute('maxlength'), '300');
   assert.equal(memo.getAttribute('maxlength'), '1000');
-  const counters = () => pfp.$$('.pfp-count').map((node) => node.textContent);
+  // The new folder's name has one too, shown with its field only.
+  const counters = () => pfp.$$('.pfp-count')
+      .filter((node) => !node.closest('[hidden]'))
+      .map((node) => node.textContent);
   assert.deepEqual(counters(), ['6 / 300', '0 / 1000']);
   type(pfp, title, 'a'.repeat(301));
   type(pfp, memo, 'b'.repeat(1001));

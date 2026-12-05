@@ -1,6 +1,12 @@
 // Import: planning what a file would do (phase 2, T2.4 #7; PLAN D10).
 // Pure: no DOM, no storage. Works on copies of the records it is given.
-import {SORT_STEP} from '../../config';
+import {IMPORT_FOLDER_NAME, SORT_STEP} from '../../config';
+import {
+  type ActiveFolder,
+  type FolderRecord,
+  folderNameKey,
+  isActiveFolder,
+} from '../../model/folder';
 import {
   isActive,
   isPinned,
@@ -8,6 +14,7 @@ import {
   isWatched,
   PageRecord,
   sameContent,
+  withFolder,
   withWatch,
 } from '../../model/record';
 import {cleanMemo, cleanTitle} from '../../model/title';
@@ -16,8 +23,11 @@ import type {UserId} from '../../model/user';
 import {newId} from '../../storage/db';
 import type {AddEntry, SyncEntry} from './parse';
 
-/** A page as a Sync preview names it. */
-export type PlannedPage = {title: string; url: string};
+/**
+ * A page as a Sync preview names it, with the folder its record names
+ * (the preview says which folder that reads as).
+ */
+export type PlannedPage = {title: string; url: string; folderId?: string};
 
 /**
  * A saved page a Sync import would change: as it is here, as it would
@@ -43,11 +53,16 @@ export type SyncPlan = {
   removed: PlannedPage[];
 };
 
-/** What an Add import would do: it only ever adds. */
+/** What an Add import would do: it only ever adds, into one folder. */
 export type AddPlan = {
   puts: PageRecord[];
   deletes: string[];
   counts: Record<string, number>;
+  /**
+   * The folder the pages go into (F-7, F-14), `made` when it is to be
+   * made with them; null when nothing is added.
+   */
+  into: {folder: ActiveFolder; made: boolean} | null;
 };
 
 export type ImportPlan = SyncPlan | AddPlan;
@@ -81,6 +96,8 @@ export function importRecord(
     deletedAt: source.deletedAt,
     ...(source.tagMemo === false ? {tagMemo: false} : {}),
     ...(source.watch === true ? {watch: true} : {}),
+    ...(source.folderId === undefined ? {} : {folderId: source.folderId}),
+    ...(source.folderAt === undefined ? {} : {folderAt: source.folderAt}),
     ...overrides,
   } as PageRecord;
   record.type = classify(record.url);
@@ -89,20 +106,56 @@ export function importRecord(
 }
 
 /**
- * A file from before A2 has no `tagMemo`, and one from before v2.3 no
- * `watch`: the record here keeps its own (A2.2, feature C), however new
- * the file's copy is.
+ * A file from before A2 has no `tagMemo`, one from before v2.3 no
+ * `watch`, and one from before v2.5 no folders: the record here keeps its
+ * own (A2.2, feature C, F.1), however new the file's copy is.
  * @param entry
  * @param local The record here it replaces.
+ * @param knowsFolders Whether the file has `folders`.
  * @return An override for importRecord.
  */
-function keptFields(entry: SyncEntry, local: PageRecord): Partial<PageRecord> {
+function keptFields(
+  entry: SyncEntry,
+  local: PageRecord,
+  knowsFolders: boolean,
+): Partial<PageRecord> {
   return {
     ...(entry.tagMemo === undefined && local.tagMemo === false
       ? {tagMemo: false}
       : {}),
     ...(entry.watch === undefined && isWatched(local) ? {watch: true} : {}),
+    ...(knowsFolders || local.folderId === undefined
+      ? {}
+      : {folderId: local.folderId}),
+    ...(knowsFolders || local.folderAt === undefined
+      ? {}
+      : {folderAt: local.folderAt}),
   };
+}
+
+/**
+ * The page's place is the side's that last set its folder (F-13): its
+ * folder, and its place and pin there, however new the rest of the other
+ * side is. So a move into a folder on one device and a title edited later
+ * on another both stay. The same `folderAt` leaves the record as it is.
+ * @param record One side, as the merge would take it.
+ * @param mine The record here.
+ * @param theirs The file's.
+ */
+function placedBy(
+  record: PageRecord,
+  mine: PageRecord,
+  theirs: PageRecord,
+): PageRecord {
+  const [here, there] = [mine.folderAt ?? 0, theirs.folderAt ?? 0];
+  if (here === there) return record;
+  const place = here > there ? mine : theirs;
+  return withFolder(
+    {...record, sortOrder: place.sortOrder, pinned: isPinned(place)},
+    place.folderId ?? null,
+    // The larger of two: a number.
+    place.folderAt!,
+  );
 }
 
 /**
@@ -121,6 +174,8 @@ function tieKey(record: PageRecord): string {
     isTagMemoOn(record),
     isWatched(record),
     record.createdAt,
+    record.folderId ?? '',
+    record.folderAt ?? 0,
     record.id,
   ]);
 }
@@ -147,6 +202,8 @@ function changedLater(a: PageRecord, b: PageRecord): boolean {
  *    file's copy stays removed, so a round trip never brings it back. A
  *    removal of a page this device never had is kept too, so this device
  *    can pass it on.
+ *    Its folder, and its place and pin there, are the side's that set the
+ *    folder last (`folderAt`, F-13: placedBy).
  * 2. Each address is held by one record, the one that changed last. The
  *    others give way: the same page saved separately on two devices, a
  *    page moved onto an address another holds, an old removal there. A
@@ -157,12 +214,15 @@ function changedLater(a: PageRecord, b: PageRecord): boolean {
  * @param userId
  * @param local Every record of the account.
  * @param incoming Checked Sync entries.
+ * @param knowsFolders Whether the file has `folders` (feature F): one
+ *     from before v2.5 leaves each page's folder here as it is.
  * @return Also the pages it would add, change and remove.
  */
 export function planSync(
   userId: UserId,
   local: PageRecord[],
   incoming: SyncEntry[],
+  knowsFolders = true,
 ): SyncPlan {
   const own = new Map(
     local.map((record): [string, PageRecord] => [record.id, record]),
@@ -179,15 +239,15 @@ export function planSync(
     const theirs = importRecord(
       userId,
       entry,
-      mine ? keptFields(entry, mine) : {},
+      mine ? keptFields(entry, mine, knowsFolders) : {},
     );
     sides.set(
       entry.id,
       !mine
         ? [theirs]
-        : changedLater(theirs, mine)
-          ? [theirs, mine]
-          : [mine, theirs],
+        : (changedLater(theirs, mine) ? [theirs, mine] : [mine, theirs]).map(
+            side => placedBy(side, mine, theirs),
+          ),
     );
   }
   // 2. By address. Each record asks for the address of its later side;
@@ -231,7 +291,7 @@ export function planSync(
     kept.set(
       id,
       entry && before && before.id !== id && !own.has(id)
-        ? importRecord(userId, record, keptFields(entry, before))
+        ? importRecord(userId, record, keptFields(entry, before, knowsFolders))
         : record,
     );
   }
@@ -299,7 +359,9 @@ export function planSync(
 
 /** @param record */
 function plannedPage(record: PageRecord): PlannedPage {
-  return {title: record.title, url: record.url};
+  return record.folderId === undefined
+    ? {title: record.title, url: record.url}
+    : {title: record.title, url: record.url, folderId: record.folderId};
 }
 
 /**
@@ -316,6 +378,7 @@ function changedFields(before: PageRecord, after: PageRecord): string[] {
     before.sortOrder !== after.sortOrder && 'order',
     isTagMemoOn(before) !== isTagMemoOn(after) && 'memo flag',
     isWatched(before) !== isWatched(after) && 'watch',
+    before.folderId !== after.folderId && 'folder',
   ].filter((name): name is string => typeof name === 'string');
 }
 
@@ -323,13 +386,17 @@ function changedFields(before: PageRecord, after: PageRecord): string[] {
  * Add mode (D10): another account's pages, or a Share export, only ever
  * add to this list. Pages saved here already are skipped and nothing
  * here changes. New pages get new ids, are not pinned whatever the file
- * says (Resolved 52), and go in as a block, in the file's order, right
- * under the pinned pages. A page removed here earlier comes back under
- * its old id.
+ * says (Resolved 52), and go in as a block, in the file's order, at the
+ * top of the folder IMPORT_FOLDER_NAME, under its pinned pages (F-7,
+ * F-14): the live folder of that name, letter case aside, or one made
+ * for them at the top of the list, as a new folder goes (makeFolder),
+ * only when something is added. A page removed here earlier comes back
+ * under its old id, into that folder too.
  * @param userId
  * @param local Every record of the account.
  * @param incoming Checked Add entries.
- * @param options `skip` holds the URLs left unticked in the preview.
+ * @param options `skip` holds the URLs left unticked in the preview;
+ *     `folders` the account's folders, removed ones included.
  */
 export function planAdd(
   userId: UserId,
@@ -339,7 +406,13 @@ export function planAdd(
     includeMemos,
     skip,
     now,
-  }: {includeMemos: boolean; skip: Set<string>; now: number},
+    folders = [],
+  }: {
+    includeMemos: boolean;
+    skip: Set<string>;
+    now: number;
+    folders?: readonly FolderRecord[];
+  },
 ): AddPlan {
   const byUrl = new Map(
     local.map((record): [string, PageRecord] => [record.url, record]),
@@ -352,7 +425,14 @@ export function planAdd(
   const chosen = incoming.filter(
     entry => !saved(entry) && !skip.has(entry.url),
   );
-  const top = local.reduce((min, record) => Math.min(min, record.sortOrder), 0);
+  // Below every number in use: the top of any part (topSortOrder).
+  const top = [...local, ...folders].reduce(
+    (min, record) => Math.min(min, record.sortOrder),
+    0,
+  );
+  const into = chosen.length
+    ? importFolder(userId, folders, now, top - SORT_STEP)
+    : null;
   const puts = chosen.map((entry, i) => {
     const old = byUrl.get(entry.url);
     return importRecord(userId, {
@@ -365,6 +445,8 @@ export function planAdd(
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
+      folderId: into!.folder.id,
+      folderAt: now,
     });
   });
   return {
@@ -374,7 +456,54 @@ export function planAdd(
       added: puts.length,
       already: incoming.filter(saved).length,
     },
+    into,
   };
+}
+
+/**
+ * @param userId
+ * @param folders The account's folders, removed ones included.
+ * @param now
+ * @param sortOrder Where a new one goes.
+ * @return The live folder named IMPORT_FOLDER_NAME, letter case aside,
+ *     or a new one to make.
+ */
+function importFolder(
+  userId: UserId,
+  folders: readonly FolderRecord[],
+  now: number,
+  sortOrder: number,
+): {folder: ActiveFolder; made: boolean} {
+  const held = heldImportFolder(folders);
+  if (held) return {folder: held, made: false};
+  return {
+    folder: {
+      id: newId(),
+      userId,
+      name: IMPORT_FOLDER_NAME,
+      sortOrder,
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    },
+    made: true,
+  };
+}
+
+/**
+ * @param folders The account's folders, removed ones included.
+ * @return The live folder an Add puts its pages in, when there is one:
+ *     named IMPORT_FOLDER_NAME, letter case aside (F-14).
+ */
+export function heldImportFolder(
+  folders: readonly FolderRecord[],
+): ActiveFolder | undefined {
+  const key = folderNameKey(IMPORT_FOLDER_NAME);
+  return folders.find(
+    (folder): folder is ActiveFolder =>
+      isActiveFolder(folder) && folderNameKey(folder.name) === key,
+  );
 }
 
 /**

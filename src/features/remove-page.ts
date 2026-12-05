@@ -73,7 +73,7 @@ async function undoRemoval(userId: UserId, removal: Removal): Promise<void> {
       );
     } else if (back) {
       showToast(
-        `Put back ${back} of ${countOf(all, 'saved page')}; the others ` +
+        `Put back ${back.toLocaleString('en')} of ${countOf(all, 'saved page')}; the others ` +
           'changed since they were removed.',
         {long: true},
       );

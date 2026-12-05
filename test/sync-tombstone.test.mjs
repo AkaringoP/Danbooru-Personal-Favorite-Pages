@@ -187,6 +187,57 @@ test('"drop" removes what the file lost, and keeps what changed here',
       assert.equal((await sync(a, 'change')).state, 'skipped');
     });
 
+test('"drop" also lets go of the folders the file lost, those left empty',
+    async () => {
+      const github = new FakeGitHub();
+      const a = open(github, browser());
+      const old = Date.now() - 500 * DAY;
+      await seed(a, [
+        {url: '/posts?tags=p1', createdAt: old, updatedAt: old},
+        {url: '/posts?tags=p2', createdAt: old, updatedAt: old}]);
+      const key = await connect(a);
+      await sync(a);
+      const folder = (id, name) => ({id, name, sortOrder: 0, pinned: false,
+        createdAt: old, updatedAt: old, deletedAt: null});
+      const into = (pages, places) => pages.map((p) => {
+        const id = places[p.url.split('=')[1]];
+        return id ? {...p, folderId: id, folderAt: old} : p;
+      });
+      // 500 days ago another device made four folders and filed p1, p2.
+      let file = await fileOf(github, a.probe, key);
+      await writeFile(github, a.probe, key, {...file,
+        folders: [folder('folder-gone', 'Gone'),
+          folder('folder-keep', 'Keep'), folder('folder-busy', 'Busy'),
+          folder('folder-void', 'Void')],
+        pages: into(file.pages, {p1: 'folder-keep', p2: 'folder-gone'})});
+      assert.equal((await sync(a)).state, 'synced');
+      assert.equal(plain(await a.probe('listFolders')(1)).length, 4);
+      // Then it removed p2 and three folders, all purged since; this
+      // device, away, filed a new page in one of them.
+      file = await fileOf(github, a.probe, key);
+      await writeFile(github, a.probe, key, {...file,
+        folders: file.folders.filter((f) => f.id === 'folder-keep'),
+        pages: file.pages.filter((p) => !p.url.endsWith('p2'))});
+      await a.probe('savePage')(1, {url: `${SITE}/posts?tags=p3`,
+        title: 'P3', folderId: 'folder-busy'});
+      await syncedAgo(a, 400 * DAY);
+      assert.equal((await sync(a)).error, 'stale');
+      const outcome = await sync(a, 'now', {stale: 'drop'});
+      assert.equal(outcome.state, 'synced');
+      assert.equal(outcome.counts.removed, 1);
+      assert.equal(outcome.counts.folders, 2, 'Gone, emptied, and Void');
+      const live = (folders) => folders.filter((f) => !f.deletedAt)
+          .map((f) => f.name).sort();
+      assert.deepEqual(live(plain(await a.probe('listAllFolders')(1))),
+          ['Busy', 'Keep']);
+      file = await fileOf(github, a.probe, key);
+      assert.deepEqual(live(file.folders), ['Busy', 'Keep']);
+      // Removed as tombstones, so they travel as removals.
+      assert.deepEqual(file.folders.filter((f) => f.deletedAt)
+          .map((f) => [f.id, f.name]).sort(),
+      [['folder-gone', ''], ['folder-void', '']]);
+    });
+
 test('a stale device with no file yet has nothing to ask about',
     async () => {
       const github = new FakeGitHub();

@@ -1,5 +1,7 @@
 // List ordering (phase 2, T2.4 #8).
 import {WATCH_LIMIT} from '../config';
+import {folderResolver, foldersInOrder} from './folder';
+import type {FolderRecord} from './folder';
 import {classify, toSitePath} from './url';
 import {isPinned, isWatched} from './record';
 import type {PageRecord} from './record';
@@ -70,6 +72,85 @@ export function sortPages<T extends SortableRecord>(
   const compare = comparators[mode] || comparators.custom;
   return [...pages].sort(
     (a, b) => Number(isPinned(b)) - Number(isPinned(a)) || compare(a, b),
+  );
+}
+
+/** What the custom order reads: a page's or a folder's place. */
+type Placed = {sortOrder: number; createdAt: number; pinned?: boolean};
+
+/**
+ * The custom order of one part of the list, pages and folders alike:
+ * pinned first, then by place, newer first on a tie (as sortPages).
+ * @param entries
+ * @return A new array.
+ */
+export function customOrder<T extends Placed>(entries: readonly T[]): T[] {
+  return [...entries].sort(
+    (a, b) =>
+      Number(isPinned(b)) - Number(isPinned(a)) ||
+      a.sortOrder - b.sortOrder ||
+      b.createdAt - a.createdAt,
+  );
+}
+
+/**
+ * Orders folders as sortPages orders pages (feature F): pinned first, then
+ * by the mode; by name for Title and for Type (every folder is one type).
+ * @param folders
+ * @param mode A SORT_MODES value.
+ * @param dir 'asc' or 'desc'.
+ * @return A new array.
+ */
+export function sortFolders<T extends Placed & {name: string}>(
+  folders: readonly T[],
+  mode: string,
+  dir: string,
+): T[] {
+  if (mode === 'custom') return customOrder(folders);
+  const sign = dir === 'desc' ? -1 : 1;
+  const compare =
+    mode === 'created'
+      ? (a: T, b: T) => sign * (a.createdAt - b.createdAt)
+      : mode === 'title'
+        ? (a: T, b: T) => sign * collator.compare(a.name, b.name)
+        : (a: T, b: T) => collator.compare(a.name, b.name);
+  return [...folders].sort(
+    (a, b) => Number(isPinned(b)) - Number(isPinned(a)) || compare(a, b),
+  );
+}
+
+/**
+ * The whole list in the custom order as it shows with every folder open
+ * (feature F): the top of the list, the folders and the pages in none in
+ * their order, each folder's pages in their own order at its place. What
+ * a filter across folders lists in the custom order.
+ * @param pages
+ * @param folders The account's folders, removed ones included, by id.
+ * @return A new array of the pages.
+ */
+export function listOrder<T extends Placed & {id: string; folderId?: string}>(
+  pages: readonly T[],
+  folders: ReadonlyMap<string, FolderRecord>,
+): T[] {
+  const parts = new Map<string | null, T[]>();
+  const resolve = folderResolver(folders);
+  for (const page of pages) {
+    const at = resolve(page.folderId);
+    const part = parts.get(at);
+    if (part) {
+      part.push(page);
+    } else {
+      parts.set(at, [page]);
+    }
+  }
+  const top: Array<T | FolderRecord> = customOrder([
+    ...(parts.get(null) ?? []),
+    ...foldersInOrder([...folders.values()]),
+  ]);
+  return top.flatMap(entry =>
+    folders.get(entry.id) === entry
+      ? customOrder(parts.get(entry.id) ?? [])
+      : [entry as T],
   );
 }
 

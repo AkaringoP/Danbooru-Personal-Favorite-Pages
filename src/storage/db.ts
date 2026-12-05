@@ -7,6 +7,7 @@ import {
   DB_NAME,
   DB_VERSION,
   LOG_PREFIX,
+  STORE_FOLDERS,
   STORE_PAGE_STATE,
   STORE_PAGES,
   STORE_SETTINGS,
@@ -15,11 +16,12 @@ import {
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 /**
- * Called after every committed transaction that wrote to the pages store,
- * whoever wrote: sync (feature E, E.4) follows the list's changes from
- * here rather than from each place that changes it. One that only read
- * the pages (a page's state recorded, a save that changed nothing) tells
- * no one (final review R40: each such one cost a sync's look at the list).
+ * Called after every committed transaction that wrote to the pages store
+ * or the folders store, whoever wrote: sync (feature E, E.4) follows the
+ * list's changes from here rather than from each place that changes it.
+ * One that only read them (a page's state recorded, a save that changed
+ * nothing) tells no one (final review R40: each such one cost a sync's
+ * look at the list).
  */
 export const pageWriteListeners = new Set<() => void>();
 
@@ -46,6 +48,23 @@ export function openDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_PAGE_STATE)) {
         const state = db.createObjectStore(STORE_PAGE_STATE, {keyPath: 'id'});
         state.createIndex('by_user', 'userId');
+      }
+      // Version 3 (feature F). Names are kept one per live folder of an
+      // account by the code, not an index: they compare letter case aside
+      // (folderNameKey), and a sync merges two folders of one name in the
+      // same transaction that brings them together (F.1).
+      if (!db.objectStoreNames.contains(STORE_FOLDERS)) {
+        const folders = db.createObjectStore(STORE_FOLDERS, {keyPath: 'id'});
+        folders.createIndex('by_user', 'userId');
+      }
+      // Version 4 (feature F, final review FR12): the folders' order, so
+      // the top of the list is one record away (topSortOrder) rather than
+      // every folder, removals included. Version 3 was never released,
+      // but development builds made it: those databases get the index
+      // here.
+      const folders = request.transaction!.objectStore(STORE_FOLDERS);
+      if (!folders.indexNames.contains('by_user_order')) {
+        folders.createIndex('by_user_order', ['userId', 'sortOrder']);
       }
     };
     request.onsuccess = () => {
@@ -116,23 +135,29 @@ export async function withStores<T>(
     let result: T;
     let failed = false;
     let pagesWritten = false;
-    if (mode === 'readwrite' && storeNames.includes(STORE_PAGES)) {
-      // The pages store's writes are noted on the store object itself,
-      // the one `work` gets (a transaction hands out one object a store).
-      const pages = stores[storeNames.indexOf(STORE_PAGES)];
+    const listStores =
+      mode === 'readwrite'
+        ? storeNames.filter(
+            name => name === STORE_PAGES || name === STORE_FOLDERS,
+          )
+        : [];
+    for (const storeName of listStores) {
+      // The list's writes are noted on the store object itself, the one
+      // `work` gets (a transaction hands out one object a store).
+      const listed = stores[storeNames.indexOf(storeName)];
       try {
         for (const name of ['put', 'add', 'delete', 'clear'] as const) {
-          const write = pages[name].bind(pages) as (
+          const write = listed[name].bind(listed) as (
             ...args: unknown[]
           ) => unknown;
           const noted = (...args: unknown[]) => {
             pagesWritten = true;
             return write(...args);
           };
-          Object.defineProperty(pages, name, {value: noted});
+          Object.defineProperty(listed, name, {value: noted});
           // A sandbox may drop the property without a word (pre-release
           // check P14: never seen, not ruled out on Firefox).
-          if (pages[name] !== noted) throw new Error('write not noted');
+          if (listed[name] !== noted) throw new Error('write not noted');
         }
       } catch {
         // A store object that takes no properties (a manager's sandbox):

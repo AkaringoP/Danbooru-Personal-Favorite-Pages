@@ -4,12 +4,13 @@ import {
   ENTRY_LIMIT,
   FULL_ERROR,
   SITE_ORIGIN,
-  SORT_STEP,
+  STORE_FOLDERS,
   STORE_PAGE_STATE,
   STORE_PAGES,
   TOMBSTONE_TTL_MS,
   WATCH_LIMIT,
 } from '../config';
+import {byId, FolderRecord, foldersInUse} from '../model/folder';
 import {latestByDefault, latestKind, withLatest} from '../model/latest';
 import {isSeenId} from '../model/page-state';
 import {
@@ -19,6 +20,7 @@ import {
   isWatched,
   PageRecord,
   sameContent,
+  withFolder,
   withTagMemo,
   withWatch,
 } from '../model/record';
@@ -28,16 +30,19 @@ import type {UserId} from '../model/user';
 import {canHoldWatch} from '../model/watch';
 import {newId, requestToPromise, withStore, withStores} from './db';
 import {forgetPageState, putWatchState} from './page-state';
+import {
+  folderNamed,
+  getAllForUser,
+  getFoldersForUser,
+  pinnedPlace,
+  revivePages,
+  storedFolderAt,
+  targetFolder,
+  tombstonePages,
+  topSortOrder,
+} from './scope';
 
-/** @return All records of the account. */
-export function getAllForUser(
-  store: IDBObjectStore,
-  userId: UserId,
-): Promise<PageRecord[]> {
-  return requestToPromise(
-    store.index('by_user').getAll(IDBKeyRange.only(userId)),
-  );
-}
+export {getAllForUser};
 
 /** @return The record saved under `url`, tombstone or not. */
 export async function getRecordByUrl(
@@ -49,21 +54,6 @@ export async function getRecordByUrl(
     store.index('by_user_url').get([userId, url]),
   );
   return record || null;
-}
-
-/**
- * The sortOrder that puts an entry above everything else (PLAN D8: new
- * entries go to the top, Resolved 7).
- */
-export async function topSortOrder(
-  store: IDBObjectStore,
-  userId: UserId,
-): Promise<number> {
-  const range = IDBKeyRange.bound([userId, -Infinity], [userId, Infinity]);
-  const cursor = await requestToPromise(
-    store.index('by_user_order').openCursor(range),
-  );
-  return cursor ? cursor.value.sortOrder - SORT_STEP : 0;
 }
 
 /**
@@ -169,12 +159,18 @@ export async function countPages(userId: UserId): Promise<number> {
  * Saves `url` for the account. Creates a record, revives the URL's
  * tombstone (keeping its id so other devices merge it), or, when another
  * tab saved the same URL first, updates that record instead of failing on
- * the unique index. New and revived entries go to the top (Resolved 7).
- * Title and memo are cleaned as an import cleans them (cleanText). A save
- * that changes nothing writes nothing, so the record's `updatedAt` stays
- * and no sync follows.
+ * the unique index. New and revived entries go to the top (Resolved 7) of
+ * the folder given, or of the pages in no folder. Title and memo are
+ * cleaned as an import cleans them (cleanText). A save that changes
+ * nothing writes nothing, so the record's `updatedAt` stays and no sync
+ * follows.
  * @param userId
- * @param fields
+ * @param fields `folderId`: the folder it goes into, null for none
+ *     (feature F); left out, a new page goes into none and a saved one
+ *     stays where it is. A saved page moved to another folder goes to
+ *     the top of it, unpinned. `folderName`, in place of `folderId`: the
+ *     folder of that name, made in the same transaction when there is
+ *     none (folderNamed).
  * @return The stored record.
  */
 export async function savePage(
@@ -184,7 +180,16 @@ export async function savePage(
     title,
     memo = '',
     tagMemo,
-  }: {url: string; title: string; memo?: string; tagMemo?: boolean},
+    folderId,
+    folderName,
+  }: {
+    url: string;
+    title: string;
+    memo?: string;
+    tagMemo?: boolean;
+    folderId?: string | null;
+    folderName?: string;
+  },
 ): Promise<PageRecord> {
   const cleanUrl = requireSavableUrl(url);
   const now = Date.now();
@@ -194,49 +199,129 @@ export async function savePage(
     memo: cleanMemo(memo),
     type: classify(cleanUrl),
   };
-  return withStore(STORE_PAGES, 'readwrite', async store => {
-    const existing = await getRecordByUrl(store, userId, cleanUrl);
-    let record: PageRecord;
-    if (existing && isActive(existing)) {
-      record = withTagMemo({...existing, ...values, updatedAt: now}, tagMemo);
-      if (sameContent(existing, record)) return existing;
-    } else {
-      // A new page (or one back from removal) needs room (Resolved 53);
-      // editing a saved one does not. The records are counted first, so
-      // the list is read only when removals may be what fills it (final
-      // review R40).
-      const records = await requestToPromise(
-        store.index('by_user').count(IDBKeyRange.only(userId)),
+  return withStores(
+    [STORE_PAGES, STORE_FOLDERS],
+    'readwrite',
+    async (store, folders) => {
+      const existing = await getRecordByUrl(store, userId, cleanUrl);
+      const target = await chosenFolder(
+        store,
+        folders,
+        userId,
+        {folderId, folderName},
+        now,
       );
-      if (
-        records >= ENTRY_LIMIT &&
-        (await getAllForUser(store, userId)).filter(isActive).length >=
-          ENTRY_LIMIT
-      ) {
-        throw new Error(FULL_ERROR);
+      let record: PageRecord;
+      if (existing && isActive(existing)) {
+        record = withTagMemo({...existing, ...values, updatedAt: now}, tagMemo);
+        if (target !== undefined) {
+          record = await placedIn(store, folders, userId, record, target, now);
+        }
+        if (sameContent(existing, record)) return existing;
+      } else {
+        // A new page (or one back from removal) needs room (Resolved 53);
+        // editing a saved one does not. The records are counted first, so
+        // the list is read only when removals may be what fills it (final
+        // review R40).
+        const records = await requestToPromise(
+          store.index('by_user').count(IDBKeyRange.only(userId)),
+        );
+        if (
+          records >= ENTRY_LIMIT &&
+          (await getAllForUser(store, userId)).filter(isActive).length >=
+            ENTRY_LIMIT
+        ) {
+          throw new Error(FULL_ERROR);
+        }
+        // Unpinned, so it lands just under the pinned pages, which are
+        // shown first whatever their sortOrder (Resolved 52).
+        const placement = {
+          sortOrder: await topSortOrder(store, folders, userId),
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        };
+        // Saved again, a removed page starts unwatched, as a new one does.
+        record = withWatch(
+          existing
+            ? {...existing, ...values, ...placement}
+            : {id: newId(), userId, ...values, ...placement},
+          false,
+        );
+        // Its folder is stamped when one is given, and on a revival (F-13):
+        // an older copy of the record elsewhere may still name a folder it
+        // was in. A new page in no folder has no other copy, and stays a
+        // record as v2.4 wrote it, so a list without folders syncs as before.
+        if (existing || target)
+          record = withFolder(record, target?.id ?? null, now);
       }
-      // Unpinned, so it lands just under the pinned pages, which are
-      // shown first whatever their sortOrder (Resolved 52).
-      const placement = {
-        sortOrder: await topSortOrder(store, userId),
-        pinned: false,
-        createdAt: now,
-        updatedAt: now,
-        deletedAt: null,
-      };
-      // Saved again, a removed page starts unwatched, as a new one does.
-      record = withWatch(
-        existing
-          ? {...existing, ...values, ...placement}
-          : {id: newId(), userId, ...values, ...placement},
-        false,
-      );
-    }
-    // Only when the dialog asked: a quick save leaves it as it was.
-    record = withTagMemo(record, tagMemo);
-    await requestToPromise(store.put(record));
-    return record;
-  });
+      // Only when the dialog asked: a quick save leaves it as it was.
+      record = withTagMemo(record, tagMemo);
+      await requestToPromise(store.put(record));
+      return record;
+    },
+  );
+}
+
+/**
+ * @param pages The pages store.
+ * @param folders The folders store.
+ * @param userId
+ * @param choice A folder by id (null for none) or by name; neither, none
+ *     chosen.
+ * @param now
+ * @return The live folder chosen, null for none, undefined for no choice.
+ */
+async function chosenFolder(
+  pages: IDBObjectStore,
+  folders: IDBObjectStore,
+  userId: UserId,
+  {folderId, folderName}: {folderId?: string | null; folderName?: string},
+  now: number,
+): Promise<FolderRecord | null | undefined> {
+  if (folderName !== undefined) {
+    return folderNamed(pages, folders, userId, folderName, now);
+  }
+  return folderId === undefined
+    ? undefined
+    : targetFolder(folders, userId, folderId);
+}
+
+/**
+ * @param pages The pages store.
+ * @param folders The folders store.
+ * @param userId
+ * @param record An active page.
+ * @param target The live folder it is to be in, null for none.
+ * @param now
+ * @return The record as it is there: unchanged when it is there already,
+ *     else at the top of it, unpinned, with `folderAt` and `updatedAt`
+ *     stamped now.
+ */
+async function placedIn(
+  pages: IDBObjectStore,
+  folders: IDBObjectStore,
+  userId: UserId,
+  record: PageRecord,
+  target: FolderRecord | null,
+  now: number,
+): Promise<PageRecord> {
+  const id = target?.id ?? null;
+  // There already: in it, in a folder merged into it, or (for none) in a
+  // folder since removed. Its record is left as it is.
+  const at = await storedFolderAt(folders, userId, record.folderId);
+  if ((at?.id ?? null) === id) return record;
+  return withFolder(
+    {
+      ...record,
+      sortOrder: await topSortOrder(pages, folders, userId),
+      pinned: false,
+      updatedAt: now,
+    },
+    id,
+    now,
+  );
 }
 
 /**
@@ -247,27 +332,41 @@ export async function savePage(
  * that changes nothing writes nothing (the record's `updatedAt` stays).
  * @param userId
  * @param id
- * @param changes
+ * @param changes `folderId`: the folder it goes into, null for none
+ *     (feature F): to the top of it, unpinned, as savePage moves one.
+ *     `folderName`, in place of `folderId`: as savePage takes it.
+ * @param report Told whether the write unpinned the page (a move does),
+ *     as stored at that moment, not as the caller last read it (review
+ *     of FR24: a pin set in another tab meanwhile).
  * @return The stored record.
  */
 export async function updatePage(
   userId: UserId,
   id: string,
-  changes: {url?: string; title?: string; memo?: string; tagMemo?: boolean},
+  changes: {
+    url?: string;
+    title?: string;
+    memo?: string;
+    tagMemo?: boolean;
+    folderId?: string | null;
+    folderName?: string;
+  },
+  report?: {unpinned: boolean},
 ): Promise<PageRecord> {
   const newUrl =
     changes.url === undefined ? null : requireSavableUrl(changes.url);
   return withStores(
-    [STORE_PAGES, STORE_PAGE_STATE],
+    [STORE_PAGES, STORE_PAGE_STATE, STORE_FOLDERS],
     'readwrite',
-    async (store, state) => {
+    async (store, state, folders) => {
       const record: PageRecord | undefined = await requestToPromise(
         store.get(id),
       );
       if (!record || record.userId !== userId || !isActive(record)) {
         throw new Error('page not found');
       }
-      const next = {...record, updatedAt: Date.now()};
+      const now = Date.now();
+      let next: PageRecord = {...record, updatedAt: now};
       if (newUrl !== null && newUrl !== record.url) {
         const holder = await getRecordByUrl(store, userId, newUrl);
         if (holder && isActive(holder)) throw new Error('url already saved');
@@ -282,11 +381,16 @@ export async function updatePage(
       if (changes.memo !== undefined) {
         next.memo = cleanMemo(changes.memo);
       }
+      const target = await chosenFolder(store, folders, userId, changes, now);
+      if (target !== undefined) {
+        next = await placedIn(store, folders, userId, next, target, now);
+      }
       // An address that cannot be watched drops the watch; its starting
       // point went with the old address's state.
       const stored = withWatch(withTagMemo(next, changes.tagMemo));
       if (sameContent(record, stored)) return record;
       await requestToPromise(store.put(stored));
+      if (report) report.unpinned = isPinned(record) && !isPinned(stored);
       return stored;
     },
   );
@@ -417,9 +521,6 @@ export function removePages(userId: UserId, ids: string[]): Promise<Removal> {
     'readwrite',
     async (store, state) => {
       const now = Date.now();
-      // Asked all at once, not one after another: each wait is a turn of
-      // the event loop, and 10,000 of them took seconds (final review
-      // R37). A transaction answers its requests in the order made.
       const records: Array<PageRecord | undefined> = await Promise.all(
         [...new Set(ids)].map(id => requestToPromise(store.get(id))),
       );
@@ -427,27 +528,7 @@ export function removePages(userId: UserId, ids: string[]): Promise<Removal> {
         (record): record is PageRecord =>
           record !== undefined && record.userId === userId && isActive(record),
       );
-      await Promise.all([
-        // A removal keeps neither title nor memo (final review R8):
-        // nothing reads them, and a synced account carries its removals
-        // a year, in every file it writes.
-        ...removed.map(record =>
-          requestToPromise(
-            store.put(
-              withWatch({
-                ...record,
-                title: fallbackTitle(record.url),
-                memo: '',
-                deletedAt: now,
-                updatedAt: now,
-              }),
-            ),
-          ),
-        ),
-        ...removed
-          .filter(isWatched)
-          .map(record => putWatchState(state, userId, record.id, null)),
-      ]);
+      await tombstonePages(store, state, userId, removed, now);
       return {pages: removed, at: now};
     },
   );
@@ -455,10 +536,11 @@ export function removePages(userId: UserId, ids: string[]): Promise<Removal> {
 
 /**
  * Undoes a removal (user request, 2026-12-04): puts back each page as it
- * was, title, memo, place, pin and watch, with a new `updatedAt`, so a
- * sync carries it back too. Only a tombstone nothing touched since is put
- * back: one saved again, synced over or purged is left as it is. A watch
- * comes back without its starting point, which the next check takes.
+ * was, title, memo, place, pin, folder and watch, with a new `updatedAt`,
+ * so a sync carries it back too. Only a tombstone nothing touched since is
+ * put back: one saved again, synced over or purged is left as it is. A
+ * watch comes back without its starting point, which the next check
+ * takes. A page whose folder was removed since shows in no folder.
  * @param userId
  * @param removal What removePages answered.
  * @return How many pages came back.
@@ -467,116 +549,123 @@ export function restorePages(
   userId: UserId,
   removal: Removal,
 ): Promise<number> {
-  return withStore(STORE_PAGES, 'readwrite', async store => {
-    const now = Math.max(Date.now(), removal.at + 1);
-    const records: Array<PageRecord | undefined> = await Promise.all(
-      removal.pages.map(page => requestToPromise(store.get(page.id))),
-    );
-    const back = removal.pages.filter((page, i) => {
-      const record = records[i];
-      return (
-        page.userId === userId &&
-        record !== undefined &&
-        record.userId === userId &&
-        record.url === page.url &&
-        record.deletedAt === removal.at &&
-        record.updatedAt === removal.at
-      );
-    });
-    if (!back.length) return 0;
-    // Room, as for a page saved anew: the tombstones are among the
-    // records counted, so only a list near the limit is read.
-    const counted = await requestToPromise(
-      store.index('by_user').count(IDBKeyRange.only(userId)),
-    );
-    if (
-      counted > ENTRY_LIMIT &&
-      (await getAllForUser(store, userId)).filter(isActive).length +
-        back.length >
-        ENTRY_LIMIT
-    ) {
-      throw new Error(FULL_ERROR);
-    }
-    await Promise.all(
-      back.map(page =>
-        requestToPromise(
-          store.put(withWatch({...page, deletedAt: null, updatedAt: now})),
-        ),
-      ),
-    );
-    return back.length;
-  });
+  return withStore(STORE_PAGES, 'readwrite', store =>
+    revivePages(store, userId, removal),
+  );
 }
 
 /**
- * Hard-deletes tombstones older than `olderThanMs`, with their state.
- * Looks first without a write transaction: there is rarely anything to
- * purge, and a write to the pages store tells every listener the list
- * changed (pageWriteListeners).
+ * Hard-deletes tombstones older than `olderThanMs`, with their state, and
+ * removed folders as old (feature F) but those a page still reads
+ * through (foldersInUse). Looks first without a write
+ * transaction: there is rarely anything to purge, and a write to the
+ * pages or folders store tells every listener the list changed
+ * (pageWriteListeners).
  * @param userId
  * @param olderThanMs
- * @return How many tombstones were removed.
+ * @return How many tombstones were removed, pages and folders.
  */
 export async function purgeTombstones(
   userId: UserId,
   olderThanMs: number = TOMBSTONE_TTL_MS,
 ): Promise<number> {
   const cutoff = Date.now() - olderThanMs;
-  const expiredOf = (records: PageRecord[]) =>
+  const expiredOf = <T extends {deletedAt: number | null}>(records: T[]) =>
     records.filter(
-      // A tombstone always has its deletedAt.
-      record => !isActive(record) && record.deletedAt! <= cutoff,
+      record => record.deletedAt !== null && record.deletedAt <= cutoff,
     );
-  if (!expiredOf(await listAllRecords(userId)).length) return 0;
+  const expiredFolders = (folders: FolderRecord[], pages: PageRecord[]) => {
+    const used = foldersInUse(byId(folders), pages);
+    return expiredOf(folders).filter(folder => !used.has(folder.id));
+  };
+  const found = await withStores(
+    [STORE_PAGES, STORE_FOLDERS],
+    'readonly',
+    async (pageStore, folderStore) => {
+      const pages = await getAllForUser(pageStore, userId);
+      const folders = await getFoldersForUser(folderStore, userId);
+      return expiredOf(pages).length + expiredFolders(folders, pages).length;
+    },
+  );
+  if (!found) return 0;
   return withStores(
-    [STORE_PAGES, STORE_PAGE_STATE],
+    [STORE_PAGES, STORE_PAGE_STATE, STORE_FOLDERS],
     'readwrite',
-    async (store, state) => {
+    async (store, state, folders) => {
       // Read again: another tab may have purged, or saved one again.
-      const expired = expiredOf(await getAllForUser(store, userId));
-      await Promise.all(
-        expired.map(record => requestToPromise(store.delete(record.id))),
+      const pages = await getAllForUser(store, userId);
+      const expired = expiredOf(pages);
+      const gone = expiredFolders(
+        await getFoldersForUser(folders, userId),
+        pages,
       );
+      await Promise.all([
+        ...expired.map(record => requestToPromise(store.delete(record.id))),
+        ...gone.map(folder => requestToPromise(folders.delete(folder.id))),
+      ]);
       await forgetPageState(
         state,
         expired.map(record => record.id),
       );
-      return expired.length;
+      return expired.length + gone.length;
     },
   );
 }
 
 /**
- * Gives pages new places in the custom order (PLAN D8-4), in one
- * transaction, all or none. Only a page whose place changes is written,
+ * Gives pages and folders new places in the custom order (PLAN D8-4), in
+ * one transaction, all or none: a folder's place is among the pages in
+ * no folder (feature F). Only an entry whose place changes is written,
  * with a new `updatedAt`, so the move wins a later Sync merge and the
- * pages left where they were stay as other devices have them.
+ * entries left where they were stay as other devices have them. A page's
+ * `folderAt` is stamped too: its place is synced with its folder (F-13),
+ * so a move here is kept beside a title changed on another device later.
  * @param userId
- * @param places Page ids with their new sortOrder.
+ * @param places Page or folder ids with their new sortOrder.
  */
 export function reorderPages(
   userId: UserId,
   places: Array<[id: string, sortOrder: number]>,
 ): Promise<void> {
-  return withStore(STORE_PAGES, 'readwrite', async store => {
-    const now = Date.now();
-    for (const [id, sortOrder] of places) {
-      const record: PageRecord | undefined = await requestToPromise(
-        store.get(id),
-      );
-      if (!record || record.userId !== userId || !isActive(record)) {
-        throw new Error('page not found');
+  return withStores(
+    [STORE_PAGES, STORE_FOLDERS],
+    'readwrite',
+    async (store, folders) => {
+      const now = Date.now();
+      for (const [id, sortOrder] of places) {
+        const page: PageRecord | undefined = await requestToPromise(
+          store.get(id),
+        );
+        const folder: FolderRecord | undefined = page
+          ? undefined
+          : await requestToPromise(folders.get(id));
+        const record = page ?? folder;
+        if (!record || record.userId !== userId || record.deletedAt !== null) {
+          throw new Error('page not found');
+        }
+        if (record.sortOrder === sortOrder) continue;
+        await requestToPromise(
+          page
+            ? store.put(
+                withFolder(
+                  {...page, sortOrder, updatedAt: now},
+                  page.folderId ?? null,
+                  now,
+                ),
+              )
+            : folders.put({...folder!, sortOrder, updatedAt: now}),
+        );
       }
-      if (record.sortOrder === sortOrder) continue;
-      await requestToPromise(store.put({...record, sortOrder, updatedAt: now}));
-    }
-  });
+    },
+  );
 }
 
 /**
- * Pins a page to the top of the list or unpins it (Resolved 52). It goes
- * next to where the two parts meet: a newly pinned page to the end of
- * the pinned ones, an unpinned one to the start of the rest.
+ * Pins a page to the top of its part of the list or unpins it (Resolved
+ * 52): the pages of its folder, or the pages in no folder and the folders
+ * (feature F). It goes next to where the two halves meet: a newly pinned
+ * page to the end of the pinned ones, an unpinned one to the start of the
+ * rest.
  * @return The stored record.
  */
 export function setPagePinned(
@@ -584,24 +673,29 @@ export function setPagePinned(
   id: string,
   pinned: boolean,
 ): Promise<PageRecord> {
-  return withStore(STORE_PAGES, 'readwrite', async store => {
-    const all = await getAllForUser(store, userId);
-    const record = all.find(candidate => candidate.id === id);
-    if (!record || !isActive(record)) throw new Error('page not found');
-    if (isPinned(record) === pinned) return record;
-    const orders = all
-      .filter(
-        page => isActive(page) && page.id !== id && isPinned(page) === pinned,
-      )
-      .map(page => page.sortOrder);
-    let sortOrder = record.sortOrder;
-    if (orders.length) {
-      sortOrder = pinned
-        ? Math.max(...orders) + SORT_STEP
-        : Math.min(...orders) - SORT_STEP;
-    }
-    const next = {...record, pinned, sortOrder, updatedAt: Date.now()};
-    await requestToPromise(store.put(next));
-    return next;
-  });
+  return withStores(
+    [STORE_PAGES, STORE_FOLDERS],
+    'readwrite',
+    async (store, folderStore) => {
+      const all = await getAllForUser(store, userId);
+      const record = all.find(candidate => candidate.id === id);
+      if (!record || !isActive(record)) throw new Error('page not found');
+      if (isPinned(record) === pinned) return record;
+      const folders = await getFoldersForUser(folderStore, userId);
+      const now = Date.now();
+      // Its place, with `folderAt` (F-13), as reorderPages stamps it.
+      const next = withFolder(
+        {
+          ...record,
+          pinned,
+          sortOrder: pinnedPlace(all, folders, record, pinned),
+          updatedAt: now,
+        },
+        record.folderId ?? null,
+        now,
+      );
+      await requestToPromise(store.put(next));
+      return next;
+    },
+  );
 }

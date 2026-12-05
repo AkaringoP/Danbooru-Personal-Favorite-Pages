@@ -58,10 +58,14 @@ function isDanbooruShortcut(hotkey: Readonly<Hotkey>): boolean {
  * @return False for logged-out visitors, who get no reaction at
  *     all (PLAN D2-2).
  */
-export function saveCurrentPage(): boolean {
+export function saveCurrentPage(focus?: 'memo'): boolean {
   const checked = checkCurrentPage();
   if (checked.ok) {
-    void openSaveDialog({url: checked.url, title: suggestTitle(checked.url)});
+    void openSaveDialog({
+      url: checked.url,
+      title: suggestTitle(checked.url),
+      focus,
+    });
   } else if (checked.reason === 'loggedOut') {
     return false;
   } else {
