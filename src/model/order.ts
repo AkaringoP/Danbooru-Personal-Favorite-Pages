@@ -1,6 +1,6 @@
 // List ordering (phase 2, T2.4 #8).
 import {WATCH_LIMIT} from '../config';
-import {foldersInOrder, resolveFolder} from './folder';
+import {folderResolver, foldersInOrder} from './folder';
 import type {FolderRecord} from './folder';
 import {classify, toSitePath} from './url';
 import {isPinned, isWatched} from './record';
@@ -133,8 +133,9 @@ export function listOrder<T extends Placed & {id: string; folderId?: string}>(
   folders: ReadonlyMap<string, FolderRecord>,
 ): T[] {
   const parts = new Map<string | null, T[]>();
+  const resolve = folderResolver(folders);
   for (const page of pages) {
-    const at = resolveFolder(folders, page.folderId);
+    const at = resolve(page.folderId);
     const part = parts.get(at);
     if (part) {
       part.push(page);

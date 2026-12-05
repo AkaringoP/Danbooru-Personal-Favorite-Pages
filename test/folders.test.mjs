@@ -135,6 +135,80 @@ test('no more than 1,000 live folders', async () => {
       'another account counts its own');
 });
 
+test('Undo of a folder removal at 1,000 folders brings its pages back in ' +
+    'no folder (final review FR15)', async () => {
+  const {pfp, create, save, fn, records} = storage();
+  const art = await create('Art');
+  await save({url: at('/pools/1'), title: 'A', folderId: art.id});
+  await save({url: at('/pools/2'), title: 'B', folderId: art.id});
+  const removal = await fn('removeFolder')(1, art.id);
+  const requestToPromise = pfp.probe('requestToPromise');
+  await pfp.probe('withStore')('folders', 'readwrite', async (store) => {
+    for (let i = 0; i < 1000; i++) {
+      await requestToPromise(store.put({
+        id: `folder-${String(i).padStart(4, '0')}`, userId: 1,
+        name: `F${i}`, sortOrder: i * 1000, pinned: false, createdAt: 1,
+        updatedAt: 1, deletedAt: null,
+      }));
+    }
+  });
+  const back = await fn('restoreFolder')(1, removal);
+  assert.deepEqual(back, {folder: null, pages: 2, full: true});
+  const stored = await records();
+  for (const path of ['/pools/1', '/pools/2']) {
+    const page = byUrl(stored, path);
+    assert.equal(page.deletedAt, null);
+    assert.equal(page.folderId, undefined);
+  }
+  // B, saved last, stood first in the folder.
+  assert.ok(byUrl(stored, '/pools/2').sortOrder <
+      byUrl(stored, '/pools/1').sortOrder, 'in the order they stood');
+  assert.ok(byUrl(stored, '/pools/1').sortOrder < 0, 'at the top');
+  assert.equal((await pfp.probe('listFolders')(1)).length, 1000);
+});
+
+test('a folder name compares without the characters that cannot be seen, ' +
+    'and one of nothing else is empty (final review FR14)', async () => {
+  const {pfp, create} = storage();
+  const key = pfp.probe('folderNameKey');
+  assert.equal(key('A\u200brt\ufe0f'), key('ART'));
+  assert.equal(key('Art\u2800'), key('art'));
+  await create('Art');
+  assert.equal((await refusal(create('A\u200brt'))).message, 'folder exists');
+  assert.equal((await refusal(create('Art\u3164'))).message, 'folder exists');
+  for (const name of ['\u2800\u3164', '\u0301\u0301', '\u200b\ufe0f']) {
+    assert.equal((await refusal(create(name))).message, 'folder name empty',
+        JSON.stringify(name));
+  }
+  assert.equal((await create('Ar\u0301t')).name, 'Ar\u0301t'.normalize(),
+      'a mark on a letter makes another name, kept as typed');
+});
+
+test('a chain of folders merged into one another resolves at once, and a ' +
+    'loop resolves to none (final review FR1)', async () => {
+  const {pfp} = storage();
+  const chain = new pfp.window.Map();
+  const n = 1000;
+  for (let i = 0; i < n; i++) {
+    chain.set(`f${i}`, {id: `f${i}`, deletedAt: i < n - 1 ? 5 : null,
+      ...(i < n - 1 ? {mergedInto: `f${i + 1}`} : {})});
+  }
+  chain.set('x', {id: 'x', deletedAt: 5, mergedInto: 'y'});
+  chain.set('y', {id: 'y', deletedAt: 5, mergedInto: 'x'});
+  const resolve = pfp.probe('folderResolver')(chain);
+  const started = performance.now();
+  for (let page = 0; page < 10000; page++) {
+    assert.equal(resolve(`f${page % n}`), `f${n - 1}`);
+  }
+  assert.ok(performance.now() - started < 1000,
+      '10,000 pages along a chain of 1,000 in under a second');
+  assert.equal(resolve('x'), null);
+  assert.equal(resolve('y'), null);
+  assert.equal(resolve('missing'), null);
+  assert.equal(resolve(undefined), null);
+  assert.equal(pfp.probe('resolveFolder')(chain, 'f0'), `f${n - 1}`);
+});
+
 test('a page saved into a folder by name goes into the folder of that ' +
     'name, or one made in the same write; a save that fails makes none',
 async () => {

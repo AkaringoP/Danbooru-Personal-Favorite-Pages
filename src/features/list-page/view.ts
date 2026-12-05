@@ -9,7 +9,12 @@ import {
   WATCH_LIMIT,
 } from '../../config';
 import type {SortMode} from '../../config';
-import {byId, isActiveFolder, resolveFolder} from '../../model/folder';
+import {
+  byId,
+  folderResolver,
+  isActiveFolder,
+  resolveFolder,
+} from '../../model/folder';
 import type {ActiveFolder} from '../../model/folder';
 import {openableUrl} from '../../model/latest';
 import {
@@ -498,11 +503,9 @@ export function createListView(
       state.pages = pages;
       state.folders = byId(folders);
       state.liveFolders = folders.filter(isActiveFolder);
+      const resolve = folderResolver(state.folders);
       state.pageFolders = new Map(
-        pages.map(page => [
-          page.id,
-          resolveFolder(state.folders, page.folderId),
-        ]),
+        pages.map(page => [page.id, resolve(page.folderId)]),
       );
       state.statuses = new Map(
         [...states].map(([id, pageState]) => [id, describeStatus(pageState)]),

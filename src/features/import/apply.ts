@@ -4,6 +4,7 @@ import {
   FOLDER_LIMIT,
   FOLDERS_FULL_ERROR,
   FULL_ERROR,
+  IMPORT_MAX_FOLDERS,
   LOG_PREFIX,
   STORE_FOLDERS,
   STORE_PAGE_STATE,
@@ -24,9 +25,44 @@ import {
 import {listAllFolders} from '../../storage/folders';
 import {getAllForUser, listAllRecords} from '../../storage/pages';
 import {getFoldersForUser} from '../../storage/scope';
-import type {ReadImport} from './parse';
+import type {FolderEntry, ReadImport} from './parse';
 import {planAdd, planSync, savedAfter} from './plan';
 import {folderChanges, foldersAfter, planFolders} from './plan-folders';
+
+/**
+ * The file's folders that may be written here: not one whose id is
+ * another account's folder on this browser, nor a page's (final review
+ * FR13). Left out before planning, so the counts and the limits leave
+ * them out too (FR18); the pages that name one show in no folder.
+ * @param pages The pages store.
+ * @param folders The folders store.
+ * @param user
+ * @param entries
+ */
+async function writableFolders(
+  pages: IDBObjectStore,
+  folders: IDBObjectStore,
+  user: User,
+  entries: FolderEntry[],
+): Promise<FolderEntry[]> {
+  const blocked = await Promise.all(
+    entries.map(async entry => {
+      const [folder, page]: [FolderRecord | undefined, unknown] =
+        await Promise.all([
+          requestToPromise(folders.get(entry.id)),
+          requestToPromise(pages.get(entry.id)),
+        ]);
+      return (
+        (folder !== undefined && folder.userId !== user.id) ||
+        page !== undefined
+      );
+    }),
+  );
+  if (blocked.includes(true)) {
+    console.warn(LOG_PREFIX, 'import: folder ids taken on this browser');
+  }
+  return entries.filter((_, i) => !blocked[i]);
+}
 
 /**
  * Applies an import in one transaction, planned again on what is stored
@@ -38,7 +74,8 @@ import {folderChanges, foldersAfter, planFolders} from './plan-folders';
  * of one here at the same address takes its state over. Any failure
  * leaves the list as it was. A Sync import merges the folders in the same
  * transaction (feature F); a folder id that is another account's on this
- * browser is not written over, and its pages show in no folder. An Add
+ * browser, or a page's, is not written over, and its pages show in no
+ * folder (writableFolders). An Add
  * puts its pages in the folder IMPORT_FOLDER_NAME, made in the same
  * transaction when there is none (planAdd; F-7, F-14). Past
  * ENTRY_LIMIT pages it throws FULL_ERROR, past FOLDER_LIMIT folders
@@ -57,7 +94,11 @@ export async function applyImport(
   parsed: ReadImport,
   options: {includeMemos: boolean; skip: Set<string>},
 ): Promise<Record<string, number>> {
-  const planFor = (local: PageRecord[], folders: FolderRecord[]) =>
+  const planFor = (
+    local: PageRecord[],
+    folders: FolderRecord[],
+    incoming = parsed.mode === 'sync' ? parsed.folders : null,
+  ) =>
     parsed.mode === 'sync'
       ? {
           pages: planSync(
@@ -66,7 +107,7 @@ export async function applyImport(
             parsed.pages,
             parsed.folders !== null,
           ),
-          folders: planFolders(user.id, folders, parsed.folders),
+          folders: planFolders(user.id, folders, incoming),
         }
       : {
           pages: planAdd(user.id, local, parsed.pages, {
@@ -100,10 +141,20 @@ export async function applyImport(
     async (store, state, settings, folderStore) => {
       const local = await getAllForUser(store, user.id);
       const ownFolders = await getFoldersForUser(folderStore, user.id);
-      const whole = planFor(local, ownFolders);
+      const whole = planFor(
+        local,
+        ownFolders,
+        parsed.mode === 'sync' && parsed.folders
+          ? await writableFolders(store, folderStore, user, parsed.folders)
+          : null,
+      );
       const plan = whole.pages;
       if (savedAfter(local, plan) > ENTRY_LIMIT) throw new Error(FULL_ERROR);
-      if (whole.folders && foldersAfter(whole.folders) > FOLDER_LIMIT) {
+      if (
+        whole.folders &&
+        (foldersAfter(whole.folders) > FOLDER_LIMIT ||
+          whole.folders.merged.size > IMPORT_MAX_FOLDERS)
+      ) {
         throw new Error(FOLDERS_FULL_ERROR);
       }
       // An Add's folder, made with its pages (F-14).
@@ -115,20 +166,10 @@ export async function applyImport(
         await requestToPromise(folderStore.add(into.folder));
       }
       if (whole.folders) {
-        const puts = whole.folders.puts;
-        const stored: Array<FolderRecord | undefined> = await Promise.all(
-          puts.map(folder => requestToPromise(folderStore.get(folder.id))),
-        );
-        const theirs = puts.filter(
-          (_, i) => stored[i] !== undefined && stored[i]!.userId !== user.id,
-        );
-        if (theirs.length) {
-          console.warn(LOG_PREFIX, 'import: folder ids of another account');
-        }
         await Promise.all(
-          puts
-            .filter(folder => !theirs.includes(folder))
-            .map(folder => requestToPromise(folderStore.put(folder))),
+          whole.folders.puts.map(folder =>
+            requestToPromise(folderStore.put(folder)),
+          ),
         );
       }
       const own = new Map(local.map(record => [record.id, record]));
@@ -150,12 +191,15 @@ export async function applyImport(
       await Promise.all(
         [...deleted, ...moved].map(id => requestToPromise(store.delete(id))),
       );
-      // A record id that is another account's on this browser.
+      // A record id that is another account's on this browser, or a
+      // folder's (final review FR13).
       const taken = await Promise.all(
         plan.puts.map(
           async record =>
             !own.has(record.id) &&
-            (await requestToPromise(store.get(record.id))) !== undefined,
+            ((await requestToPromise(store.get(record.id))) !== undefined ||
+              (await requestToPromise(folderStore.get(record.id))) !==
+                undefined),
         ),
       );
       const written = plan.puts.map((record, i) => {

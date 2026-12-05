@@ -57,6 +57,15 @@ export function openDB(): Promise<IDBDatabase> {
         const folders = db.createObjectStore(STORE_FOLDERS, {keyPath: 'id'});
         folders.createIndex('by_user', 'userId');
       }
+      // Version 4 (feature F, final review FR12): the folders' order, so
+      // the top of the list is one record away (topSortOrder) rather than
+      // every folder, removals included. Version 3 was never released,
+      // but development builds made it: those databases get the index
+      // here.
+      const folders = request.transaction!.objectStore(STORE_FOLDERS);
+      if (!folders.indexNames.contains('by_user_order')) {
+        folders.createIndex('by_user_order', ['userId', 'sortOrder']);
+      }
     };
     request.onsuccess = () => {
       const db = request.result;

@@ -2,7 +2,12 @@
 // (feature F, F.5b): Move to folder… and its window (F-16), a folder's
 // Rename and Remove (F-9), each with a toast that says what happened and,
 // for a move or a removal, Undo.
-import {FOLDER_GONE_ERROR, FOLDER_NAME_MAX, LOG_PREFIX} from '../config';
+import {
+  FOLDER_GONE_ERROR,
+  FOLDER_LIMIT,
+  FOLDER_NAME_MAX,
+  LOG_PREFIX,
+} from '../config';
 import {
   type ActiveFolder,
   cleanFolderName,
@@ -487,7 +492,7 @@ async function undoRemovalShown(
   const all = removal.pages.length;
   const name = removal.folder.name;
   try {
-    const {folder, pages: back} = await restoreFolder(userId, removal);
+    const {folder, pages: back, full} = await restoreFolder(userId, removal);
     const some =
       back === all
         ? countOf(all, 'saved page')
@@ -508,6 +513,15 @@ async function undoRemovalShown(
         `A folder named ${folder.name} is there now: put back ${some} ` +
           `in it.${rest}`,
         {long: true},
+      );
+    } else if (full) {
+      showToast(
+        `You have ${FOLDER_LIMIT.toLocaleString('en')} folders, so ${name} ` +
+          'could not come back: ' +
+          (back
+            ? `put back ${some}, in no folder.${rest}`
+            : 'nothing changed.'),
+        {long: true, error: !back},
       );
     } else if (back) {
       showToast(

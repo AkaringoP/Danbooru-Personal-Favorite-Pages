@@ -349,6 +349,29 @@ test('Undo of a folder\'s removal puts the folder back when its pages ' +
     'saved pages changed since it was removed.');
 });
 
+test('Undo of a folder\'s removal with 1,000 folders by then puts its ' +
+    'pages back in no folder, and says why (final review FR15)', async () => {
+  const pfp = await openList(SAMPLE);
+  rowOf(pfp, '[Art]').querySelector('.pfp-remove').click();
+  await waitFor(() => toast(pfp) ===
+    'Removed the folder Art and 2 saved pages.Undo');
+  const requestToPromise = pfp.probe('requestToPromise');
+  await pfp.probe('withStore')('folders', 'readwrite', async (store) => {
+    for (let i = 0; i < 1000; i++) {
+      await requestToPromise(store.put({
+        id: `folder-${String(i).padStart(4, '0')}`, userId: 1,
+        name: `F${i}`, sortOrder: 100000 + i, pinned: false, createdAt: 1,
+        updatedAt: 1, deletedAt: null,
+      }));
+    }
+  });
+  undo(pfp).click();
+  await waitFor(() => toast(pfp) === 'You have 1,000 folders, so Art ' +
+    'could not come back: put back 2 saved pages, in no folder.');
+  const stored = await storedRecords(pfp);
+  assert.ok(stored.every((r) => !r.deletedAt));
+});
+
 test('a folder\'s ✕ answered no removes nothing', async () => {
   const pfp = await openList(SAMPLE, {confirm: false});
   rowOf(pfp, '[Art]').querySelector('.pfp-remove').click();

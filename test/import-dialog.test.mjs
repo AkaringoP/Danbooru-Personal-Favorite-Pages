@@ -294,6 +294,85 @@ test('a Sync that would pass the 1,000 folders cannot be applied', async () => {
   assert.equal(plain(await pfp.probe('listFolders')(1)).length, 1);
 });
 
+test('folder removals: a file holds at most 10,000 folder records, the ' +
+    'removals of folders never here are counted, and the records kept ' +
+    'have a ceiling (final review FR2)', async () => {
+  const pfp = await openImport();
+  const user = {id: 1, name: 'tester'};
+  const removal = (i) => ({id: `folder-gone-${i}`, name: '', sortOrder: i,
+    pinned: false, createdAt: BASE_TIME, updatedAt: BASE_TIME + 5,
+    deletedAt: BASE_TIME + 5});
+  const many = Array.from({length: 10001}, (_, i) => removal(i));
+  const flood = pfp.probe('parseImport')(exportText([], {folders: many}),
+      user, Date.now());
+  assert.equal(flood.ok, false);
+  assert.match(flood.error, /more than 10,000 folder records/);
+
+  await paste(pfp, exportText([], {folders: many.slice(0, 300)}),
+      previewed(pfp));
+  assert.match(preview(pfp),
+      /It keeps the removal of 300 folders this browser never had/);
+
+  // Removals kept here and the file's together pass the ceiling.
+  const requestToPromise = pfp.probe('requestToPromise');
+  await pfp.probe('withStore')('folders', 'readwrite', async (store) => {
+    for (let i = 0; i < 500; i++) {
+      await requestToPromise(store.put({...removal(`here-${i}`), userId: 1}));
+    }
+  });
+  const text = exportText([], {folders: many.slice(0, 9600)});
+  pfp.$('textarea[name="paste"]').value = '';
+  await paste(pfp, text, () => /10,100 folder records/.test(preview(pfp)));
+  assert.match(preview(pfp), /This would keep 10,100 folder records, removals included, over the limit of 10,000/);
+  assert.equal(apply(pfp).disabled, true);
+  const parsed = pfp.probe('parseImport')(text, user, Date.now());
+  const error = await pfp.probe('applyImport')(user, parsed,
+      {includeMemos: true, skip: new Set()}).then(() => null,
+      (err) => err.message);
+  assert.equal(error, 'folders full');
+  assert.equal(plain(await pfp.probe('listAllFolders')(1)).length, 500);
+});
+
+test('one id is never both a page and a folder: the file\'s folder under ' +
+    'a page\'s id is left out, a page under a folder\'s id takes a new ' +
+    'one, and the counts leave out what was not written (final review ' +
+    'FR13, FR18)', async () => {
+  const pfp = await openImport();
+  const user = {id: 1, name: 'tester'};
+  const mine = plain(await pfp.probe('createFolder')(1, 'Mine'));
+  const [cats] = (await storedRecords(pfp))
+      .filter((record) => record.url.endsWith('cat'));
+  const later = Date.now() + 1;
+  const folder = (fields) => ({sortOrder: 0, pinned: false,
+    createdAt: BASE_TIME, updatedAt: later, deletedAt: null, ...fields});
+  // In one file: a folder under one of the file's page ids.
+  const same = pfp.probe('parseImport')(exportText([
+    syncEntry('aaaaaaaa-0001', '/pools/1'),
+  ], {folders: [folder({id: 'aaaaaaaa-0001', name: 'Twin'})]}), user,
+  Date.now());
+  assert.equal(plain(same.folders).length, 0);
+  assert.equal(same.invalid.folderDuplicate, 1);
+
+  // Against what is stored: a folder under a page's id here, a page
+  // under a folder's id here.
+  const text = exportText([
+    syncEntry(mine.id, '/pools/7', {updatedAt: later}),
+  ], {folders: [
+    folder({id: cats.id, name: 'Twin'}),
+    folder({id: 'folder-fine-1', name: 'Fine'}),
+  ]});
+  const parsed = pfp.probe('parseImport')(text, user, Date.now());
+  const counted = plain(await pfp.probe('applyImport')(user, parsed,
+      {includeMemos: true, skip: new Set()}));
+  assert.equal(counted.folders, 1, 'Twin is not counted');
+  const folders = plain(await pfp.probe('listAllFolders')(1));
+  assert.deepEqual(folders.map((each) => each.name).sort(), ['Fine', 'Mine']);
+  const records = await storedRecords(pfp);
+  const pool = records.find((record) => record.url.endsWith('/pools/7'));
+  assert.notEqual(pool.id, mine.id);
+  assert.ok(records.find((record) => record.id === cats.id));
+});
+
 test('a long Sync preview shows its pages 200 at a time after the first ' +
     'twenty, the button keeping the focus (P1)', async () => {
   const pfp = await openImport();

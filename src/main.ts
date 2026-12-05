@@ -123,7 +123,13 @@ import {
   setFolderPinned,
   undoMove,
 } from './storage/folders';
-import {cleanFolderName, foldersInUse, resolveFolder} from './model/folder';
+import {
+  cleanFolderName,
+  folderNameKey,
+  folderResolver,
+  foldersInUse,
+  resolveFolder,
+} from './model/folder';
 import {
   countPages,
   deletePage,
@@ -158,7 +164,12 @@ import {
   restoreDailyCheckTime,
   saveSettings,
 } from './storage/settings';
-import {ensureStyles, isHtmlDocument, makeElement} from './ui/dom';
+import {
+  describeError,
+  ensureStyles,
+  isHtmlDocument,
+  makeElement,
+} from './ui/dom';
 import {hideToast} from './ui/toast';
 import {
   SyncFileError,
@@ -358,6 +369,8 @@ if (import.meta.env.MODE === 'test') {
     removeFolder,
     renameFolder,
     resolveFolder,
+    folderNameKey,
+    folderResolver,
     restoreFolder,
     setFolderPinned,
     undoMove,
@@ -376,6 +389,7 @@ if (import.meta.env.MODE === 'test') {
     localDate,
     lookUpCategories,
     makeElement,
+    describeError,
     makeField,
     markTopicRead,
     markWatchSeen,

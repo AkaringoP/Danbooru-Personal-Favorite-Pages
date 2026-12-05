@@ -18,8 +18,8 @@ import {
   cleanFolderName,
   FolderRecord,
   folderNameKey,
+  folderResolver,
   isActiveFolder,
-  resolveFolder,
 } from '../model/folder';
 import {
   isActive,
@@ -67,15 +67,46 @@ export async function topSortOrder(
   folders: IDBObjectStore,
   userId: UserId,
 ): Promise<number> {
+  // The first record of each order index: one read each, however many
+  // folders and removals the account keeps (final review FR12).
   const range = IDBKeyRange.bound([userId, -Infinity], [userId, Infinity]);
-  const cursor = await requestToPromise(
-    pages.index('by_user_order').openCursor(range),
+  const [page, folder] = await Promise.all(
+    [pages, folders].map(store =>
+      requestToPromise(store.index('by_user_order').openCursor(range)),
+    ),
   );
-  const orders = (await getFoldersForUser(folders, userId)).map(
-    folder => folder.sortOrder,
-  );
-  if (cursor) orders.push(cursor.value.sortOrder);
+  const orders = [page, folder]
+    .filter(cursor => cursor !== null)
+    .map(cursor => (cursor.value as {sortOrder: number}).sortOrder);
   return orders.length ? Math.min(...orders) - SORT_STEP : 0;
+}
+
+/**
+ * The live folder an id leads to (itself, or the one it was merged into),
+ * read a record at a time rather than the account's folders whole (final
+ * review FR12).
+ * @param folders The folders store.
+ * @param userId
+ * @param id A folder id; undefined for none.
+ * @return The folder, or null when the id leads to none of the account's.
+ */
+export async function storedFolderAt(
+  folders: IDBObjectStore,
+  userId: UserId,
+  id: string | undefined,
+): Promise<ActiveFolder | null> {
+  const seen = new Set<string>();
+  let at = id;
+  while (at !== undefined && !seen.has(at)) {
+    seen.add(at);
+    const folder: FolderRecord | undefined = await requestToPromise(
+      folders.get(at),
+    );
+    if (!folder || folder.userId !== userId) return null;
+    if (isActiveFolder(folder)) return folder;
+    at = folder.mergedInto;
+  }
+  return null;
 }
 
 /**
@@ -92,10 +123,8 @@ export async function targetFolder(
   id: string | null,
 ): Promise<ActiveFolder | null> {
   if (id === null) return null;
-  const all = byId(await getFoldersForUser(folders, userId));
-  const live = resolveFolder(all, id);
-  const folder = live === null ? undefined : all.get(live);
-  if (!folder || !isActiveFolder(folder)) throw new Error(FOLDER_GONE_ERROR);
+  const folder = await storedFolderAt(folders, userId, id);
+  if (!folder) throw new Error(FOLDER_GONE_ERROR);
   return folder;
 }
 
@@ -184,20 +213,22 @@ export function pinnedPlace(
   pinned: boolean,
 ): number {
   const byFolder = byId(folders);
-  const part = byFolder.has(entry.id)
-    ? null
-    : resolveFolder(byFolder, entry.folderId);
+  const resolve = folderResolver(byFolder);
+  const part = byFolder.has(entry.id) ? null : resolve(entry.folderId);
   const others = [
-    ...pages.filter(
-      page => isActive(page) && resolveFolder(byFolder, page.folderId) === part,
-    ),
+    ...pages.filter(page => isActive(page) && resolve(page.folderId) === part),
     ...(part === null ? folders.filter(isActiveFolder) : []),
   ].filter(other => other.id !== entry.id && isPinned(other) === pinned);
   if (!others.length) return entry.sortOrder;
-  const orders = others.map(other => other.sortOrder);
-  return pinned
-    ? Math.max(...orders) + SORT_STEP
-    : Math.min(...orders) - SORT_STEP;
+  // A loop, not Math.max(...orders): spread runs out of stack at about
+  // 125,000 numbers (final review FR2).
+  let edge = others[0].sortOrder;
+  for (const other of others) {
+    edge = pinned
+      ? Math.max(edge, other.sortOrder)
+      : Math.min(edge, other.sortOrder);
+  }
+  return pinned ? edge + SORT_STEP : edge - SORT_STEP;
 }
 
 /**

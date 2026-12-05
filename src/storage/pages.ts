@@ -10,7 +10,7 @@ import {
   TOMBSTONE_TTL_MS,
   WATCH_LIMIT,
 } from '../config';
-import {byId, FolderRecord, foldersInUse, resolveFolder} from '../model/folder';
+import {byId, FolderRecord, foldersInUse} from '../model/folder';
 import {latestByDefault, latestKind, withLatest} from '../model/latest';
 import {isSeenId} from '../model/page-state';
 import {
@@ -36,6 +36,7 @@ import {
   getFoldersForUser,
   pinnedPlace,
   requireRoomFor,
+  storedFolderAt,
   targetFolder,
   tombstonePages,
   topSortOrder,
@@ -307,11 +308,11 @@ async function placedIn(
   target: FolderRecord | null,
   now: number,
 ): Promise<PageRecord> {
-  const all = byId(await getFoldersForUser(folders, userId));
   const id = target?.id ?? null;
   // There already: in it, in a folder merged into it, or (for none) in a
   // folder since removed. Its record is left as it is.
-  if (resolveFolder(all, record.folderId) === id) return record;
+  const at = await storedFolderAt(folders, userId, record.folderId);
+  if ((at?.id ?? null) === id) return record;
   return withFolder(
     {
       ...record,

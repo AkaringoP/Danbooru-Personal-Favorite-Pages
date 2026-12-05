@@ -2,6 +2,7 @@
 import {
   ENTRY_LIMIT,
   FOLDER_LIMIT,
+  IMPORT_MAX_FOLDERS,
   IMPORT_ADD_CHUNK,
   IMPORT_FOLDER_NAME,
   IMPORT_LIST_MAX,
@@ -440,6 +441,16 @@ export function openImportDialog(user: User, file: File | null = null) {
             'folder',
           ),
         );
+        // Kept to be passed on, and shown, so that a file of nothing but
+        // removals does not go by unseen (final review FR2).
+        if (folders.kept) {
+          nodes.push(
+            line(
+              `It keeps the removal of ${countOf(folders.kept, 'folder')} ` +
+                'this browser never had, to pass on.',
+            ),
+          );
+        }
       }
     } else {
       nodes.push(
@@ -586,7 +597,10 @@ export function openImportDialog(user: User, file: File | null = null) {
       counts.added > 0 &&
       !heldImportFolder(localFolders) &&
       localFolders.filter(isActiveFolder).length >= FOLDER_LIMIT;
-    const foldersOver = folderTotal > FOLDER_LIMIT || addFolderOver;
+    const records = folders ? folders.merged.size : 0;
+    const recordsOver = records > IMPORT_MAX_FOLDERS;
+    const foldersOver =
+      folderTotal > FOLDER_LIMIT || addFolderOver || recordsOver;
     limitLine.textContent = over
       ? parsed.mode === 'sync'
         ? `This would make ${total.toLocaleString('en')} pages, over the ` +
@@ -597,11 +611,15 @@ export function openImportDialog(user: User, file: File | null = null) {
         ? `The pages go into a new folder, ${IMPORT_FOLDER_NAME}, but ` +
           `you have ${FOLDER_LIMIT.toLocaleString('en')} folders, the ` +
           'limit. Remove a folder first.'
-        : foldersOver
-          ? `This would make ${folderTotal.toLocaleString('en')} folders, ` +
-            `over the limit of ${FOLDER_LIMIT.toLocaleString('en')}. Remove ` +
-            'some folders first.'
-          : '';
+        : recordsOver
+          ? `This would keep ${records.toLocaleString('en')} folder ` +
+            'records, removals included, over the limit of ' +
+            `${IMPORT_MAX_FOLDERS.toLocaleString('en')}.`
+          : foldersOver
+            ? `This would make ${folderTotal.toLocaleString('en')} folders, ` +
+              `over the limit of ${FOLDER_LIMIT.toLocaleString('en')}. Remove ` +
+              'some folders first.'
+            : '';
     limitLine.hidden = !over && !foldersOver;
     applyButton.disabled = busy || changes === 0 || over || foldersOver;
   }

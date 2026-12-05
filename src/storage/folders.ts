@@ -7,7 +7,6 @@ import {
   FOLDER_LIMIT,
   FOLDER_GONE_ERROR,
   FOLDER_NAME_EMPTY_ERROR,
-  FOLDERS_FULL_ERROR,
   SORT_STEP,
   STORE_FOLDERS,
   STORE_PAGE_STATE,
@@ -19,6 +18,7 @@ import {
   cleanFolderName,
   FolderRecord,
   folderNameKey,
+  folderResolver,
   isActiveFolder,
   resolveFolder,
 } from '../model/folder';
@@ -34,11 +34,9 @@ import {requestToPromise, withStore, withStores} from './db';
 import {
   getAllForUser,
   getFoldersForUser,
-  folderNamed,
   makeFolder,
   pinnedPlace,
   requireRoomFor,
-  targetFolder,
   tombstonePages,
   topSortOrder,
   untouchedRemovals,
@@ -226,6 +224,7 @@ export function movePages(
       const now = Date.now();
       const listed = await getFoldersForUser(folders, userId);
       const all = byId(listed);
+      const resolve = folderResolver(all);
       const name =
         typeof target === 'object' && target !== null ? target.name : null;
       const named = name !== null;
@@ -239,8 +238,11 @@ export function movePages(
             (each): each is ActiveFolder =>
               isActiveFolder(each) && folderNameKey(each.name) === key,
           ) ?? null;
-      } else {
-        folder = await targetFolder(folders, userId, target as string | null);
+      } else if (target !== null) {
+        // The list read above serves: no second read (final review FR12).
+        const live = resolve(target as string);
+        folder = live === null ? null : (all.get(live) as ActiveFolder);
+        if (!folder) throw new Error(FOLDER_GONE_ERROR);
       }
       // A name no folder has yet: every page goes, into one made below.
       const to = folder?.id ?? (named ? undefined : null);
@@ -252,15 +254,22 @@ export function movePages(
           record !== undefined && record.userId === userId && isActive(record),
       );
       const found = live.length;
-      const moving = live.filter(
-        record => resolveFolder(all, record.folderId) !== to,
-      );
+      const moving = live.filter(record => resolve(record.folderId) !== to);
       const made = named && !folder;
       if (!moving.length) {
         return {pages: [], at: now, folder, made: false, found};
       }
       if (made) {
-        folder = await folderNamed(store, folders, userId, name, now);
+        // No live folder has the name (looked for above), in this
+        // transaction: made here, from the list already read.
+        folder = await makeFolder(
+          store,
+          folders,
+          userId,
+          listed,
+          cleanFolderName(name),
+          now,
+        );
       }
       const top = await topSortOrder(store, folders, userId);
       await Promise.all(
@@ -374,13 +383,10 @@ async function dropMadeFolder(
   ) {
     return;
   }
-  const byFolder = byId(all);
+  const resolve = folderResolver(byId(all));
   const pages = await getAllForUser(store, userId);
   if (
-    pages.some(
-      page =>
-        isActive(page) && resolveFolder(byFolder, page.folderId) === made.id,
-    )
+    pages.some(page => isActive(page) && resolve(page.folderId) === made.id)
   ) {
     return;
   }
@@ -420,9 +426,9 @@ export function removeFolder(
       const now = Date.now();
       const all = await getFoldersForUser(folders, userId);
       const folder = liveFolder(all, id);
-      const byFolder = byId(all);
+      const resolve = folderResolver(byId(all));
       const pages = (await getAllForUser(store, userId)).filter(
-        page => isActive(page) && resolveFolder(byFolder, page.folderId) === id,
+        page => isActive(page) && resolve(page.folderId) === id,
       );
       await requestToPromise(
         folders.put({...folder, name: '', deletedAt: now, updatedAt: now}),
@@ -455,11 +461,11 @@ export function dropFolders(
     async (store, folders) => {
       const now = Date.now();
       const all = await getFoldersForUser(folders, userId);
-      const byFolder = byId(all);
+      const resolve = folderResolver(byId(all));
       const held = new Set(
         (await getAllForUser(store, userId))
           .filter(isActive)
-          .map(page => resolveFolder(byFolder, page.folderId)),
+          .map(page => resolve(page.folderId)),
       );
       const gone = all.filter(
         folder =>
@@ -488,16 +494,18 @@ export function dropFolders(
  * folder per name). When the folder was synced over or purged since, only
  * the pages come back, to
  * wherever their folder id reads as now (another name given elsewhere, a
- * folder it was merged into, or none).
+ * folder it was merged into, or none). With FOLDER_LIMIT live folders
+ * by then, the folder stays removed and its pages come back at the top of
+ * no folder (`full`).
  * @param userId
  * @param removal What removeFolder answered.
- * @return The live folder the pages are in now (null for none) and how
- *     many came back.
+ * @return The live folder the pages are in now (null for none), how
+ *     many came back, and `full` when the folder found no room.
  */
 export function restoreFolder(
   userId: UserId,
   removal: FolderRemoval,
-): Promise<{folder: ActiveFolder | null; pages: number}> {
+): Promise<{folder: ActiveFolder | null; pages: number; full?: true}> {
   return withStores(
     [STORE_PAGES, STORE_FOLDERS],
     'readwrite',
@@ -528,6 +536,7 @@ export function restoreFolder(
       const live = resolveFolder(byId(all), id);
       let home: ActiveFolder | null = null;
       let placed = false;
+      let full = false;
       if (live !== null) {
         home = liveFolder(all, live);
       } else if (holder && isActiveFolder(holder)) {
@@ -538,10 +547,14 @@ export function restoreFolder(
         stored.updatedAt === removal.at
       ) {
         if (all.filter(isActiveFolder).length >= FOLDER_LIMIT) {
-          throw new Error(FOLDERS_FULL_ERROR);
+          // No room for the folder: its pages still come back, at the top
+          // of no folder, rather than stay removed (final review FR15).
+          full = true;
+          placed = true;
+        } else {
+          home = {...removal.folder, updatedAt: now};
+          await requestToPromise(folders.put(home));
         }
-        home = {...removal.folder, updatedAt: now};
-        await requestToPromise(folders.put(home));
       }
       // In the order they stood: pinned first, then by place.
       const ordered = placed
@@ -558,14 +571,14 @@ export function restoreFolder(
           return requestToPromise(
             store.put(
               withWatch(
-                placed && home
+                placed
                   ? withFolder(
                       {
                         ...revived,
                         sortOrder: top - (ordered.length - 1 - i) * SORT_STEP,
                         pinned: false,
                       },
-                      home.id,
+                      home ? home.id : null,
                       now,
                     )
                   : revived,
@@ -574,7 +587,7 @@ export function restoreFolder(
           );
         }),
       );
-      return {folder: home, pages: back.length};
+      return {folder: home, pages: back.length, ...(full ? {full} : {})};
     },
   );
 }

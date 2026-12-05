@@ -4,8 +4,8 @@ import {
   ActiveFolder,
   FolderRecord,
   folderNameKey,
+  folderResolver,
   isActiveFolder,
-  resolveFolder,
 } from '../../model/folder';
 import {isPinned} from '../../model/record';
 import type {UserId} from '../../model/user';
@@ -27,6 +27,12 @@ export type FolderPlan = {
   joined: Array<{name: string; into: string}>;
   /** Names of folders it moves or pins or unpins here. */
   moved: string[];
+  /**
+   * Removals of folders this device never had, which it keeps to pass on
+   * (a sync that dropped them would write them back for ever), counted
+   * for the preview (final review FR2).
+   */
+  kept: number;
 };
 
 /**
@@ -166,6 +172,7 @@ export function planFolders(
     removed: [],
     joined: [],
     moved: [],
+    kept: 0,
   };
   if (incoming === null) return plan;
   for (const entry of incoming) {
@@ -174,17 +181,20 @@ export function planFolders(
     merged.set(entry.id, mine && !changedLater(theirs, mine) ? mine : theirs);
   }
   mergeNames(merged);
+  const resolve = folderResolver(merged);
   for (const folder of merged.values()) {
     const mine = own.get(folder.id);
     if (!mine || !sameFolder(mine, folder)) plan.puts.push(folder);
     const [was, is] = [mine, folder].map(
       each => each !== undefined && isActiveFolder(each),
     );
-    if (!was && is) {
+    if (!mine && !is) {
+      plan.kept++;
+    } else if (!was && is) {
       plan.added.push(folder.name);
     } else if (was && !is) {
       // Its pages are in the folder it was merged into, if that is live.
-      const into = resolveFolder(merged, folder.id);
+      const into = resolve(folder.id);
       if (into === null) plan.removed.push(mine!.name);
       else plan.joined.push({name: mine!.name, into: merged.get(into)!.name});
     } else if (was && is && mine!.name !== folder.name) {

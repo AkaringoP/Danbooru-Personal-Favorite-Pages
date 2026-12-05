@@ -11,8 +11,9 @@ export const LIST_PATH = '/favorite_pages';
 export const DB_NAME = 'PersonalFavoritePagesDB';
 // The IndexedDB version doubles as the record schema version (PLAN D1-5).
 // 2 (v2.2.0, feature B) adds STORE_PAGE_STATE; the page records are as in 1.
-// 3 (v2.5.0, feature F) adds STORE_FOLDERS; a page record may name one.
-export const DB_VERSION = 3;
+// 3 (feature F, development builds only) adds STORE_FOLDERS; a page record
+// may name one. 4 (v2.5.0) adds the folders' by_user_order index.
+export const DB_VERSION = 4;
 export const STORE_PAGES = 'pages';
 export const STORE_SETTINGS = 'settings';
 /**
@@ -515,6 +516,12 @@ export const IMPORT_MAX_ENTRIES = 50000;
 /** An entry holds about a dozen values; this leaves room for more. */
 export const IMPORT_MAX_VALUES = 20 * IMPORT_MAX_ENTRIES;
 export const IMPORT_MAX_URL = 8192;
+/**
+ * Folder records a file may hold, removals included (final review FR2):
+ * room for FOLDER_LIMIT live folders and the removals of years, while a
+ * flood of removals is turned away before it is kept for a year.
+ */
+export const IMPORT_MAX_FOLDERS = 10 * FOLDER_LIMIT;
 /**
  * How much of a text field is read before cleaning, as a multiple of its
  * limit in characters: room for characters two code units long and for

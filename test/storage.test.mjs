@@ -463,15 +463,33 @@ test('a newer version in another tab is not blocked by this one',
       const {pfp} = storage({indexedDB});
       await pfp.probe('listPages')(1);
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open(DB_NAME, 4);
+        const request = indexedDB.open(DB_NAME, 5);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
         request.onblocked = () => reject(new Error('blocked'));
       });
-      assert.equal(db.version, 4);
+      assert.equal(db.version, 5);
       db.close();
       assert.ok(!pfp.warnings.some((text) => text.includes('blocked')));
     });
+
+test('after a newer version upgraded the database in another tab, a ' +
+    'write here says to reload (final review FR30)', async () => {
+  const indexedDB = new IDBFactory();
+  const {pfp, save} = storage({indexedDB});
+  await pfp.probe('listPages')(1);
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 5);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  db.close();
+  const error = await save({url: at('/pools/1')}).then(() => null,
+      (err) => err);
+  assert.equal(error.name, 'VersionError');
+  assert.equal(pfp.probe('describeError')(error),
+      'Favorite Pages was updated in another tab. Reload this page.');
+});
 
 /**
  * Writes the database v2.1.x and older leave behind (version 1: `pages`
@@ -527,10 +545,13 @@ async function schemaOf(indexedDB) {
   return plain({version, stores});
 }
 
-const SCHEMA_3 = {
-  version: 3,
+const SCHEMA_4 = {
+  version: 4,
   stores: {
-    folders: {keyPath: 'id', indexes: {by_user: 'userId'}},
+    folders: {
+      keyPath: 'id',
+      indexes: {by_user: 'userId', by_user_order: ['userId', 'sortOrder']},
+    },
     page_state: {keyPath: 'id', indexes: {by_user: 'userId'}},
     pages: {
       keyPath: 'id',
@@ -545,12 +566,13 @@ const SCHEMA_3 = {
   },
 };
 
-test('a new database starts at version 3 with page_state and folders', async () => {
+test('a new database starts at version 4 with page_state and folders',
+    async () => {
   const indexedDB = new IDBFactory();
   const {save} = storage({indexedDB});
   await save({url: at('/pools/1')});
-  assert.deepEqual(await schemaOf(indexedDB), SCHEMA_3);
-});
+  assert.deepEqual(await schemaOf(indexedDB), SCHEMA_4);
+    });
 
 test('an older version open in another tab lets the upgrade through',
     async () => {
@@ -571,7 +593,7 @@ test('an older version open in another tab lets the upgrade through',
       await save({url: at('/pools/1')});
       assert.ok(released, 'the older tab was asked to let go');
       assert.ok(!pfp.warnings.some((text) => text.includes('blocked')));
-      assert.equal((await schemaOf(indexedDB)).version, 3);
+      assert.equal((await schemaOf(indexedDB)).version, 4);
     });
 
 test('a version 1 database keeps every record and gains page_state ' +
@@ -602,8 +624,53 @@ test('a version 1 database keeps every record and gains page_state ' +
       assert.equal(
           await pfp.probe('claimDailyCheck')(1, 'alias', Date.now()), null,
           'the last alias check is still there, under the same key');
-      assert.deepEqual(await schemaOf(indexedDB), SCHEMA_3);
+      assert.deepEqual(await schemaOf(indexedDB), SCHEMA_4);
     });
+
+test('a version 3 database (development builds) gains the folders\' ' +
+    'order index and keeps its folders', async () => {
+  // Version 3 came only with the (dev) builds of v2.5.0 (final review
+  // FR12, user decision 2026-12-05).
+  const indexedDB = new IDBFactory();
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 3);
+    request.onupgradeneeded = () => {
+      const pages = request.result.createObjectStore('pages', {keyPath: 'id'});
+      pages.createIndex('by_user', 'userId');
+      pages.createIndex('by_user_url', ['userId', 'url'], {unique: true});
+      pages.createIndex('by_user_created', ['userId', 'createdAt']);
+      pages.createIndex('by_user_order', ['userId', 'sortOrder']);
+      request.result.createObjectStore('settings', {keyPath: 'key'});
+      request.result.createObjectStore('page_state', {keyPath: 'id'})
+          .createIndex('by_user', 'userId');
+      request.result.createObjectStore('folders', {keyPath: 'id'})
+          .createIndex('by_user', 'userId');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const folder = {
+    id: 'folder-0001', userId: 1, name: 'Art', sortOrder: -5000,
+    pinned: false, createdAt: 1, updatedAt: 1, deletedAt: null,
+  };
+  const theirs = {...folder, id: 'folder-0002', userId: 2, sortOrder: -9000};
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(['folders'], 'readwrite');
+    tx.objectStore('folders').put(folder);
+    tx.objectStore('folders').put(theirs);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+
+  const {pfp, save} = storage({indexedDB});
+  assert.deepEqual(plain(await pfp.probe('listAllFolders')(1)), [folder]);
+  // The top is read from the index: above this account's folder, not
+  // the other account's.
+  const page = await save({url: at('/pools/1')});
+  assert.equal(page.sortOrder, folder.sortOrder - 1000);
+  assert.deepEqual(await schemaOf(indexedDB), SCHEMA_4);
+});
 
 test('a memo loses its leading whitespace and keeps one space at its end',
     async () => {

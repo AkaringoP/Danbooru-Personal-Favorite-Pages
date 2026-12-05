@@ -17,6 +17,7 @@ import {
   type ActiveFolder,
   byId,
   type FolderRecord,
+  folderResolver,
   isActiveFolder,
   resolveFolder,
 } from '../model/folder';
@@ -450,8 +451,9 @@ function renderPopover(
       pageFolders = new Map();
       groups = new Map([[null, []]]);
       for (const folder of liveFolders.keys()) groups.set(folder, []);
+      const resolve = folderResolver(folders);
       for (const page of saved) {
-        const at = resolveFolder(folders, page.folderId);
+        const at = resolve(page.folderId);
         pageFolders.set(page.id, at);
         groups.get(at)!.push(page);
       }

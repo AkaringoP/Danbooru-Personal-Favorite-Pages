@@ -36,10 +36,22 @@ export function isActiveFolder(
 
 /**
  * A character a name shows: not whitespace, not an invisible format
- * character (zero-width spaces and joiners, direction marks), not a
- * Hangul filler.
+ * character (zero-width spaces and joiners, direction marks), not a mark
+ * that only combines with another (alone it shows nothing), not a Hangul
+ * filler and not the blank braille pattern (final review FR14).
  */
-const SHOWN_CHARACTER = /[^\s\p{Cf}\u115f\u1160\u3164\uffa0]/u;
+const SHOWN_CHARACTER = /[^\s\p{Cf}\p{M}\u115f\u1160\u3164\uffa0\u2800]/u;
+
+/**
+ * What a name's key leaves out: characters that do not show or only
+ * change how the one before them is drawn (format characters such as
+ * zero-width spaces, joiners, direction marks and soft hyphens; the
+ * combining grapheme joiner; variation selectors, as an emoji's U+FE0F),
+ * Hangul fillers and the blank braille pattern. Two names that differ by
+ * those alone look the same (FR14).
+ */
+const UNSEEN_CHARACTERS =
+  /[\p{Cf}\u034f\ufe00-\ufe0f\u{e0100}-\u{e01ef}\u115f\u1160\u3164\uffa0\u2800]/gu;
 
 /**
  * A folder's name as it is kept: composed (NFC) so that two ways of
@@ -81,11 +93,13 @@ export function foldersInOrder(
 /**
  * What two names are compared by: one live folder per name, letter case
  * aside, as Danbooru keeps a user's favorite groups (favorite_group.rb at
- * 863ec6c: uniqueness, case_sensitive false).
+ * 863ec6c: uniqueness, case_sensitive false), and characters that do not
+ * show aside (UNSEEN_CHARACTERS), so two folders never look alike. Only
+ * the key: the name is kept as it was cleaned.
  * @param name A cleaned name.
  */
 export function folderNameKey(name: string): string {
-  return name.toLowerCase();
+  return name.replace(UNSEEN_CHARACTERS, '').toLowerCase();
 }
 
 /**
@@ -94,6 +108,8 @@ export function folderNameKey(name: string): string {
  * folder, a removed or purged one, or one never seen here; the page then
  * shows in no folder, though its record keeps the id (F.1: a page changed
  * on another device after its folder was removed stays, in no folder).
+ * For one id; where many pages are resolved against one map, folderResolver
+ * walks each chain of merges once.
  * @param folders The account's folders, removed ones included, by id.
  * @param id A page's folderId.
  */
@@ -101,16 +117,48 @@ export function resolveFolder(
   folders: ReadonlyMap<string, FolderRecord>,
   id: string | undefined,
 ): string | null {
-  const seen = new Set<string>();
-  let at = id;
-  while (at !== undefined && !seen.has(at)) {
-    seen.add(at);
-    const folder = folders.get(at);
-    if (!folder) return null;
-    if (isActiveFolder(folder)) return at;
-    at = folder.mergedInto;
-  }
-  return null;
+  return folderResolver(folders)(id);
+}
+
+/**
+ * A resolveFolder that remembers: every id it passes on the way to an
+ * answer gets that answer, so resolving every page of an account walks
+ * each chain of merges once, however long a file made it (final review
+ * FR1: a chain of 50,000 removals, walked again for each of 10,000 pages,
+ * held the list page for 50 s). For one map, read once: a map changed
+ * after the first call is not seen.
+ * @param folders The account's folders, removed ones included, by id.
+ * @return The folder id a page's folderId means, as resolveFolder gives it.
+ */
+export function folderResolver(
+  folders: ReadonlyMap<string, FolderRecord>,
+): (id: string | undefined) => string | null {
+  const known = new Map<string, string | null>();
+  return id => {
+    const path: string[] = [];
+    const onPath = new Set<string>();
+    let at = id;
+    let live: string | null = null;
+    while (at !== undefined) {
+      if (known.has(at)) {
+        live = known.get(at)!;
+        break;
+      }
+      // Round a cycle of merges: no live folder at the end of it.
+      if (onPath.has(at)) break;
+      onPath.add(at);
+      path.push(at);
+      const folder = folders.get(at);
+      if (!folder) break;
+      if (isActiveFolder(folder)) {
+        live = at;
+        break;
+      }
+      at = folder.mergedInto;
+    }
+    for (const step of path) known.set(step, live);
+    return live;
+  };
 }
 
 /**
@@ -139,16 +187,6 @@ export function foldersInUse(
     }
   }
   return used;
-}
-
-/**
- * @param folders The account's folders, by id.
- * @return A resolver for page records against them.
- */
-export function folderResolver(
-  folders: ReadonlyMap<string, FolderRecord>,
-): (page: {folderId?: string}) => string | null {
-  return page => resolveFolder(folders, page.folderId);
 }
 
 /** @return The folders by id. */

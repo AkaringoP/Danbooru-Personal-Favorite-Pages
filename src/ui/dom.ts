@@ -413,5 +413,11 @@ export function describeError(err: unknown): string {
   if (thrown && thrown.name === 'QuotaExceededError') {
     return 'Browser storage is full.';
   }
+  // A newer version upgraded the database in another tab: this tab's
+  // script can no longer open it (openDB lets go on versionchange; final
+  // review FR30).
+  if (thrown && thrown.name === 'VersionError') {
+    return 'Favorite Pages was updated in another tab. Reload this page.';
+  }
   return 'Could not access browser storage.';
 }

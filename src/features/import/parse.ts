@@ -12,6 +12,7 @@ import {
   IMPORT_ID_PATTERN,
   IMPORT_MAX_CHARS,
   IMPORT_MAX_ENTRIES,
+  IMPORT_MAX_FOLDERS,
   IMPORT_MAX_URL,
   IMPORT_MAX_VALUES,
   IMPORT_NAME_MAX,
@@ -354,11 +355,12 @@ export function parseImport(
   if (
     mode === 'sync' &&
     data.folders !== undefined &&
-    (!Array.isArray(data.folders) || data.folders.length > IMPORT_MAX_ENTRIES)
+    (!Array.isArray(data.folders) || data.folders.length > IMPORT_MAX_FOLDERS)
   ) {
     return fail(
       Array.isArray(data.folders)
-        ? 'This has too many entries.'
+        ? `This has more than ${IMPORT_MAX_FOLDERS.toLocaleString('en')} ` +
+            'folder records, removals included.'
         : 'This is not a Favorite Pages export.',
     );
   }
@@ -398,9 +400,12 @@ export function parseImport(
     const ids = new Set<string>();
     for (const raw of data.folders) {
       const read = readImportedFolder(raw, now);
+      // An id a page of the file has too is no folder's: a folder and a
+      // page under one id would be taken for each other (final review
+      // FR13).
       const why = !read.ok
         ? 'folder'
-        : ids.has(read.folder.id)
+        : ids.has(read.folder.id) || seen.has(read.folder.id)
           ? 'folderDuplicate'
           : null;
       if (why) {
