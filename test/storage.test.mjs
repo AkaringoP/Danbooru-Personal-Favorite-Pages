@@ -463,12 +463,12 @@ test('a newer version in another tab is not blocked by this one',
       const {pfp} = storage({indexedDB});
       await pfp.probe('listPages')(1);
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open(DB_NAME, 3);
+        const request = indexedDB.open(DB_NAME, 4);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
         request.onblocked = () => reject(new Error('blocked'));
       });
-      assert.equal(db.version, 3);
+      assert.equal(db.version, 4);
       db.close();
       assert.ok(!pfp.warnings.some((text) => text.includes('blocked')));
     });
@@ -527,9 +527,10 @@ async function schemaOf(indexedDB) {
   return plain({version, stores});
 }
 
-const SCHEMA_2 = {
-  version: 2,
+const SCHEMA_3 = {
+  version: 3,
   stores: {
+    folders: {keyPath: 'id', indexes: {by_user: 'userId'}},
     page_state: {keyPath: 'id', indexes: {by_user: 'userId'}},
     pages: {
       keyPath: 'id',
@@ -544,11 +545,11 @@ const SCHEMA_2 = {
   },
 };
 
-test('a new database starts at version 2 with page_state', async () => {
+test('a new database starts at version 3 with page_state and folders', async () => {
   const indexedDB = new IDBFactory();
   const {save} = storage({indexedDB});
   await save({url: at('/pools/1')});
-  assert.deepEqual(await schemaOf(indexedDB), SCHEMA_2);
+  assert.deepEqual(await schemaOf(indexedDB), SCHEMA_3);
 });
 
 test('an older version open in another tab lets the upgrade through',
@@ -570,10 +571,11 @@ test('an older version open in another tab lets the upgrade through',
       await save({url: at('/pools/1')});
       assert.ok(released, 'the older tab was asked to let go');
       assert.ok(!pfp.warnings.some((text) => text.includes('blocked')));
-      assert.equal((await schemaOf(indexedDB)).version, 2);
+      assert.equal((await schemaOf(indexedDB)).version, 3);
     });
 
-test('a version 1 database keeps every record and gains page_state',
+test('a version 1 database keeps every record and gains page_state ' +
+    'and folders',
     async () => {
       const indexedDB = new IDBFactory();
       const old = {
@@ -600,7 +602,7 @@ test('a version 1 database keeps every record and gains page_state',
       assert.equal(
           await pfp.probe('claimDailyCheck')(1, 'alias', Date.now()), null,
           'the last alias check is still there, under the same key');
-      assert.deepEqual(await schemaOf(indexedDB), SCHEMA_2);
+      assert.deepEqual(await schemaOf(indexedDB), SCHEMA_3);
     });
 
 test('a memo loses its leading whitespace and keeps one space at its end',

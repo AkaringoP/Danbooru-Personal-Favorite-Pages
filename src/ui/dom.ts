@@ -4,6 +4,8 @@ import GLOBAL_CSS from '../styles.css?inline';
 import {
   BACKDROP_GRACE_MS,
   ENTRY_LIMIT,
+  FOLDER_LIMIT,
+  FOLDERS_FULL_ERROR,
   FULL_ERROR,
   MOBILE_QUERY,
   OVERLAY_CLOSE_LIMIT_MS,
@@ -390,6 +392,12 @@ export function describeError(err: unknown): string {
     return (
       `Favorite Pages is full (${ENTRY_LIMIT.toLocaleString('en')} ` +
       'pages). Remove some to save more.'
+    );
+  }
+  if (message === FOLDERS_FULL_ERROR) {
+    return (
+      `You have ${FOLDER_LIMIT.toLocaleString('en')} folders, as many as ` +
+      'Favorite Pages keeps. Remove some to add more.'
     );
   }
   if (thrown && thrown.name === 'QuotaExceededError') {

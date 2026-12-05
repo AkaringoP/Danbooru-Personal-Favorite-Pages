@@ -1,16 +1,19 @@
 // Import: the dialog and the drop zone (phase 2, T2.4 #7; PLAN D10).
 import {
   ENTRY_LIMIT,
+  FOLDER_LIMIT,
   IMPORT_ADD_CHUNK,
   IMPORT_LIST_MAX,
   IMPORT_PASTE_DELAY_MS,
   IMPORT_REASONS,
   LOG_PREFIX,
 } from '../../config';
+import type {FolderRecord} from '../../model/folder';
 import {isActive, PageRecord} from '../../model/record';
 import {toSitePath} from '../../model/url';
 import type {User} from '../../model/user';
 import {notifyPagesChanged, overlays} from '../../registry';
+import {listAllFolders} from '../../storage/folders';
 import {listAllRecords} from '../../storage/pages';
 import {dismissSyncHint, isSyncHintDismissed} from '../../storage/settings';
 import {describeError, isOverlayOpen, makeElement} from '../../ui/dom';
@@ -22,6 +25,7 @@ import {openSyncDialog} from '../sync/onboarding';
 import {applyImport} from './apply';
 import {parseImport, readImportFile, ReadImport} from './parse';
 import {ImportPlan, planAdd, planSync, savedAfter, SyncPlan} from './plan';
+import {folderChanges, foldersAfter, planFolders} from './plan-folders';
 
 /**
  * Draws a preview's items a chunk at a time, `first` and then
@@ -108,6 +112,7 @@ export function openImportDialog(user: User, file: File | null = null) {
   }
   let parsed: ReadImport | null = null;
   let local: PageRecord[] = [];
+  let localFolders: FolderRecord[] = [];
   let readSeq = 0;
   let pasteTimer: ReturnType<typeof setTimeout> | number = 0;
   let busy = false;
@@ -147,7 +152,8 @@ export function openImportDialog(user: User, file: File | null = null) {
   });
   const preview = makeElement('div', {className: 'pfp-import-preview'});
   const countsLine = makeElement('p', {className: 'pfp-import-counts'});
-  // Shown when the result would pass ENTRY_LIMIT (Resolved 53).
+  // Shown when the result would pass ENTRY_LIMIT (Resolved 53) or
+  // FOLDER_LIMIT (feature F).
   const limitLine = makeElement('p', {
     className: 'pfp-import-warning',
     hidden: true,
@@ -246,7 +252,10 @@ export function openImportDialog(user: User, file: File | null = null) {
     const result = text.trim() ? parseImport(text, user) : null;
     if (result && result.ok) {
       try {
-        local = await listAllRecords(user.id);
+        [local, localFolders] = await Promise.all([
+          listAllRecords(user.id),
+          listAllFolders(user.id),
+        ]);
       } catch (err) {
         if (seq !== readSeq) return;
         setError(describeError(err));
@@ -263,7 +272,7 @@ export function openImportDialog(user: User, file: File | null = null) {
   /** @return The plan for what is shown, on the snapshot. */
   function plan(): ImportPlan {
     return parsed!.mode === 'sync'
-      ? planSync(user.id, local, parsed!.pages)
+      ? planSync(user.id, local, parsed!.pages, parsed!.folders !== null)
       : planAdd(user.id, local, parsed!.pages, {
           includeMemos: memoBox.checked,
           skip,
@@ -272,19 +281,32 @@ export function openImportDialog(user: User, file: File | null = null) {
   }
 
   /**
+   * What a Sync preview shows the folders do (feature F), or null for a
+   * file from before folders, which leaves them as they are.
+   */
+  function folderPlan() {
+    return parsed?.mode === 'sync' && parsed.folders !== null
+      ? planFolders(user.id, localFolders, parsed.folders)
+      : null;
+  }
+
+  /**
    * A Sync preview's list: a heading with the count, then every page, a
    * title over an address, IMPORT_LIST_MAX at first (`drawInChunks`).
    * @param heading e.g. 'It adds'.
    * @param items
-   * @param describe The title line and the address line of one item.
+   * @param describe The title line and the address line of one item; a
+   *     folder has its name only.
    * @param className For the heading.
+   * @param noun What an item is, for the count.
    * @return Nothing when there are no items.
    */
   function changeList<T>(
     heading: string,
     items: T[],
-    describe: (item: T) => [string, string],
+    describe: (item: T) => [string, string?],
     className = '',
+    noun = 'saved page',
   ): HTMLElement[] {
     if (!items.length) return [];
     const list = makeElement('ul', {className: 'pfp-import-changes'});
@@ -295,10 +317,14 @@ export function openImportDialog(user: User, file: File | null = null) {
         const [title, address] = describe(item);
         return makeElement('li', {}, [
           makeElement('span', {text: title}),
-          makeElement('span', {
-            className: 'pfp-import-item-url',
-            text: address,
-          }),
+          ...(address === undefined
+            ? []
+            : [
+                makeElement('span', {
+                  className: 'pfp-import-item-url',
+                  text: address,
+                }),
+              ]),
         ]);
       },
       IMPORT_LIST_MAX,
@@ -306,7 +332,7 @@ export function openImportDialog(user: User, file: File | null = null) {
     return [
       makeElement('p', {
         className,
-        text: `${heading} ${countOf(items.length, 'saved page')}:`,
+        text: `${heading} ${countOf(items.length, noun)}:`,
       }),
       list,
     ];
@@ -371,6 +397,40 @@ export function openImportDialog(user: User, file: File | null = null) {
           'pfp-import-warning',
         ),
       );
+      const folders = folderPlan();
+      if (folders) {
+        nodes.push(
+          ...changeList('It adds', folders.added, name => [name], '', 'folder'),
+          ...changeList(
+            'It renames',
+            folders.renamed,
+            ({before, after}) => [`${before} → ${after}`],
+            '',
+            'folder',
+          ),
+          ...changeList(
+            'It merges',
+            folders.joined,
+            ({name, into}) => [`${name} → ${into}`],
+            '',
+            'folder',
+          ),
+          ...changeList(
+            'It moves',
+            folders.moved,
+            name => [name],
+            '',
+            'folder',
+          ),
+          ...changeList(
+            'It removes',
+            folders.removed,
+            name => [name],
+            'pfp-import-warning',
+            'folder',
+          ),
+        );
+      }
     } else {
       nodes.push(
         line(
@@ -469,6 +529,8 @@ export function openImportDialog(user: User, file: File | null = null) {
     }
     const planned = plan();
     const {counts} = planned;
+    const folders = folderPlan();
+    const folderCount = folders ? folderChanges(folders) : 0;
     const parts =
       parsed.mode === 'sync'
         ? [
@@ -476,6 +538,7 @@ export function openImportDialog(user: User, file: File | null = null) {
             [counts.updated, 'updated'],
             [counts.removed, 'removed'],
             [counts.unchanged, 'unchanged'],
+            [folderCount, folderCount === 1 ? 'folder' : 'folders'],
           ]
         : [
             [counts.added, 'to add'],
@@ -488,21 +551,27 @@ export function openImportDialog(user: User, file: File | null = null) {
         .join(' · ') + leftOutText(parsed.invalid);
     const changes =
       parsed.mode === 'sync'
-        ? counts.added + counts.updated + counts.removed
+        ? counts.added + counts.updated + counts.removed + folderCount
         : counts.added;
     const total = savedAfter(local, planned);
     const over = total > ENTRY_LIMIT;
     const limit = ENTRY_LIMIT.toLocaleString('en');
     const room = Math.max(0, ENTRY_LIMIT - local.filter(isActive).length);
-    limitLine.textContent = !over
-      ? ''
-      : parsed.mode === 'sync'
+    const folderTotal = folders ? foldersAfter(folders) : 0;
+    const foldersOver = folderTotal > FOLDER_LIMIT;
+    limitLine.textContent = over
+      ? parsed.mode === 'sync'
         ? `This would make ${total.toLocaleString('en')} pages, over the ` +
           `limit of ${limit}. Remove some pages first.`
         : `Only ${countOf(room, 'more page')} fit (the limit is ${limit}). ` +
-          'Untick some to go on.';
-    limitLine.hidden = !over;
-    applyButton.disabled = busy || changes === 0 || over;
+          'Untick some to go on.'
+      : foldersOver
+        ? `This would make ${folderTotal.toLocaleString('en')} folders, ` +
+          `over the limit of ${FOLDER_LIMIT.toLocaleString('en')}. Remove ` +
+          'some folders first.'
+        : '';
+    limitLine.hidden = !over && !foldersOver;
+    applyButton.disabled = busy || changes === 0 || over || foldersOver;
   }
 
   async function apply() {

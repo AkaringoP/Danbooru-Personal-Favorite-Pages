@@ -296,7 +296,7 @@ test('a file that does not open is never overwritten', async () => {
     ['key', (file) => ({...file, keyId: 'ffffffffffffffff'})],
     ['corrupt', (file) => ({...file, data: file.data.slice(0, -8) +
       'AAAAAAAA'})],
-    ['version', (file) => ({...file, version: 2})],
+    ['version', (file) => ({...file, version: 3})],
     ['format', () => ({hello: 'world'})],
   ]) {
     const github = new FakeGitHub();

@@ -1,7 +1,7 @@
 // What a sync error means to the person, and what to do about it
 // (feature E, E.6): one line each, for the connect window now and the
 // Settings tab's sync section (E.7).
-import {ENTRY_LIMIT, SYNC_EXPIRY_NOTICE_MS} from '../../config';
+import {ENTRY_LIMIT, FOLDER_LIMIT, SYNC_EXPIRY_NOTICE_MS} from '../../config';
 import type {UserId} from '../../model/user';
 import {readConnection, syncTokenFor} from './connection';
 
@@ -49,6 +49,8 @@ export function syncErrorText(
       return 'Your list is too large to sync as one file. Remove some pages or shorten some memos, then sync again.';
     case 'full':
       return `Merging would pass the ${ENTRY_LIMIT.toLocaleString('en')} pages Favorite Pages keeps. Remove some pages, then try again.`;
+    case 'foldersFull':
+      return `Merging would pass the ${FOLDER_LIMIT.toLocaleString('en')} folders Favorite Pages keeps. Remove some folders, then try again.`;
     case 'cancelled':
       return 'Stopped. Nothing was connected.';
     default:

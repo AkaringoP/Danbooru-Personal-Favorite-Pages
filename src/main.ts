@@ -34,6 +34,7 @@ import {exportData, exportFileName} from './features/export';
 import {applyImport} from './features/import/apply';
 import {countJsonValues, parseImport} from './features/import/parse';
 import {planAdd, planSync} from './features/import/plan';
+import {planFolders} from './features/import/plan-folders';
 import {initListPage} from './features/list-page';
 import {listPageHref, pageNumberFromUrl} from './features/list-page/address';
 import {
@@ -110,6 +111,18 @@ import {
   recordWatchVisit,
 } from './storage/page-state';
 import {readTagCache, writeTagCache} from './storage/tag-cache';
+import {
+  createFolder,
+  listAllFolders,
+  listFolders,
+  movePages,
+  removeFolder,
+  renameFolder,
+  restoreFolder,
+  setFolderPinned,
+  undoMove,
+} from './storage/folders';
+import {cleanFolderName, foldersInUse, resolveFolder} from './model/folder';
 import {
   countPages,
   deletePage,
@@ -327,8 +340,20 @@ if (import.meta.env.MODE === 'test') {
     openDB,
     pageWriteListeners,
     stateRefreshers,
+    cleanFolderName,
+    createFolder,
+    foldersInUse,
     getPageByUrl,
     getSettings,
+    listAllFolders,
+    listFolders,
+    movePages,
+    removeFolder,
+    renameFolder,
+    resolveFolder,
+    restoreFolder,
+    setFolderPinned,
+    undoMove,
     hasNewItems,
     isWatchDue,
     knownCategories,
@@ -358,6 +383,7 @@ if (import.meta.env.MODE === 'test') {
     pageNumberFromUrl,
     parseImport,
     planAdd,
+    planFolders,
     planSync,
     purgeTombstones,
     readSettings,

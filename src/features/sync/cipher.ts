@@ -8,9 +8,22 @@
 import {IMPORT_MAX_CHARS} from '../../config';
 import type {UserId} from '../../model/user';
 
-/** The synced file's `format`, and the one `version` this script writes. */
+/** The synced file's `format`. */
 export const SYNC_FORMAT = 'pfp-sync';
-export const SYNC_VERSION = 1;
+/**
+ * The `version` this script writes: 2 since v2.5.0, whose lists carry
+ * folders (feature F). A 2.4.x device stops at it ('version', "Update the
+ * script") before it reads or writes the file, so it never writes back a
+ * list without them (F-6; checked with the 2.4.1 bundle, F.1).
+ */
+export const SYNC_VERSION = 2;
+/** The versions this script opens: 1 is what v2.4.x wrote. */
+const OPENS: readonly number[] = [1, 2];
+/**
+ * What the keys are derived for, 1 still: a file keeps its name and its
+ * key across SYNC_VERSION (F-6), so a device of either version finds it.
+ */
+const KEY_VERSION = 1;
 
 /** Why a synced file did not open. */
 export type SyncFileProblem =
@@ -125,7 +138,7 @@ async function derive(
       name: 'HKDF',
       hash: 'SHA-256',
       salt: new Uint8Array(0),
-      info: encoder.encode(`${SYNC_FORMAT}/${SYNC_VERSION} ${purpose}`),
+      info: encoder.encode(`${SYNC_FORMAT}/${KEY_VERSION} ${purpose}`),
     },
     base,
     algorithm,
@@ -197,9 +210,9 @@ async function pipe(
 }
 
 /** What the sealed content is bound to: a file moved to another account's
- * name, or a key number changed, does not open. */
-const boundTo = (keyId: string, userId: UserId) =>
-  encoder.encode(`${SYNC_FORMAT}/${SYNC_VERSION}/${keyId}/${userId}`);
+ * name, a key number changed, or a version changed, does not open. */
+const boundTo = (version: number, keyId: string, userId: UserId) =>
+  encoder.encode(`${SYNC_FORMAT}/${version}/${keyId}/${userId}`);
 
 /** The synced file as stored: JSON, so the `.json` name is true. */
 type SealedFile = {
@@ -233,7 +246,11 @@ export async function seal(
   ]);
   const sealed = new Uint8Array(
     await crypto.subtle.encrypt(
-      {name: 'AES-GCM', iv, additionalData: boundTo(key.keyId, userId)},
+      {
+        name: 'AES-GCM',
+        iv,
+        additionalData: boundTo(SYNC_VERSION, key.keyId, userId),
+      },
       aes,
       packed,
     ),
@@ -259,6 +276,15 @@ export function sealedKeyId(text: string): string {
   return sealedFields(text).keyId;
 }
 
+/**
+ * @param text A synced file's text.
+ * @return The version it was written in, read without opening it; a file
+ *     older than SYNC_VERSION is written again in this one.
+ */
+export function sealedVersion(text: string): number {
+  return sealedFields(text).version;
+}
+
 function sealedFields(text: string): SealedFile {
   let file: Partial<Record<keyof SealedFile, unknown>>;
   try {
@@ -269,7 +295,7 @@ function sealedFields(text: string): SealedFile {
   if (file.format !== SYNC_FORMAT || typeof file.version !== 'number') {
     throw new SyncFileError('format');
   }
-  if (file.version !== SYNC_VERSION) {
+  if (!OPENS.includes(file.version)) {
     throw new SyncFileError(file.version > SYNC_VERSION ? 'version' : 'format');
   }
   if (typeof file.keyId !== 'string' || typeof file.data !== 'string') {
@@ -307,7 +333,7 @@ export async function unseal(
         {
           name: 'AES-GCM',
           iv: data.subarray(0, IV_BYTES),
-          additionalData: boundTo(key.keyId, userId),
+          additionalData: boundTo(file.version, key.keyId, userId),
         },
         aes,
         data.subarray(IV_BYTES),

@@ -199,6 +199,99 @@ test('a Sync preview lists every page it adds, changes and removes',
       assert.equal((await storedRecords(pfp)).length, 2);
     });
 
+test('a Sync preview names the folders it adds, renames and removes, and ' +
+    'Apply stores them', async () => {
+  const pfp = await openImport();
+  const create = pfp.probe('createFolder');
+  const art = plain(await create(1, 'Art'));
+  const gone = plain(await create(1, 'Old'));
+  const later = Date.now() + 1;
+  const folder = (fields) => ({sortOrder: 0, pinned: false,
+    createdAt: BASE_TIME, updatedAt: later, deletedAt: null, ...fields});
+  const text = exportText([
+    syncEntry('seed-0000', '/posts?tags=cat', {title: 'Cats', sortOrder: 0,
+      updatedAt: later, folderId: 'folder-new-1', folderAt: later}),
+  ], {folders: [
+    folder({id: art.id, name: 'Artists', createdAt: art.createdAt}),
+    folder({id: 'folder-new-1', name: 'New'}),
+    folder({id: gone.id, name: '', createdAt: gone.createdAt,
+      deletedAt: later}),
+  ]});
+  await paste(pfp, text, previewed(pfp));
+  assert.match(preview(pfp), new RegExp('It changes 1 saved page:.*' +
+      'It adds 1 folder:.*It renames 1 folder:.*It removes 1 folder:', 's'));
+  assert.match(counts(pfp), /1 updated .* 3 folders/);
+  const lists = pfp.$$('.pfp-import-changes').map((list) =>
+    [...list.children].map((item) => [...item.children]
+        .map((line) => line.textContent)));
+  assert.deepEqual(lists.slice(1), [[['New']], [['Art \u2192 Artists']],
+    [['Old']]]);
+  assert.match(lists[0][0][1], / \u00b7 folder$/);
+  apply(pfp).click();
+  await waitFor(() => pfp.$('#pfp-dialog') === null);
+  const names = plain(await pfp.probe('listFolders')(1))
+      .map((each) => each.name).sort();
+  assert.deepEqual(names, ['Artists', 'New']);
+  const [cats] = (await storedRecords(pfp))
+      .filter((record) => record.url.endsWith('cat'));
+  assert.equal(cats.folderId, 'folder-new-1');
+});
+
+test('a Sync preview that only moves a folder can be applied, and a ' +
+    'merge by name shows as one', async () => {
+  const pfp = await openImport();
+  const create = pfp.probe('createFolder');
+  const art = plain(await create(1, 'Art'));
+  const old = plain(await create(1, 'Old'));
+  const later = Date.now() + 1;
+  const folder = (fields) => ({sortOrder: 0, pinned: false,
+    createdAt: BASE_TIME, updatedAt: later, deletedAt: null, ...fields});
+  // Moved and pinned elsewhere; and an "OLD" made before this one.
+  const text = exportText([], {folders: [
+    folder({...art, userId: undefined, sortOrder: art.sortOrder - 5000,
+      pinned: true}),
+    folder({id: 'folder-old-2', name: 'OLD', createdAt: 1}),
+  ]});
+  await paste(pfp, text, previewed(pfp));
+  assert.match(preview(pfp), new RegExp('It adds 1 folder:.*' +
+      'It merges 1 folder:.*It moves 1 folder:', 's'));
+  assert.doesNotMatch(preview(pfp), /It removes/);
+  assert.match(counts(pfp), /3 folders/);
+  const lists = pfp.$$('.pfp-import-changes').map((list) =>
+    [...list.children].map((item) => item.textContent));
+  assert.deepEqual(lists, [['OLD'], ['Old \u2192 OLD'], ['Art']]);
+  assert.equal(apply(pfp).disabled, false);
+  apply(pfp).click();
+  await waitFor(() => pfp.$('#pfp-dialog') === null);
+  const live = plain(await pfp.probe('listFolders')(1));
+  assert.deepEqual(live.map((each) => each.name).sort(), ['Art', 'OLD']);
+  assert.equal(live.find((each) => each.id === art.id).pinned, true);
+  const merged = plain(await pfp.probe('listAllFolders')(1))
+      .find((each) => each.id === old.id);
+  assert.equal(merged.mergedInto, 'folder-old-2');
+});
+
+test('a Sync that would pass the 1,000 folders cannot be applied', async () => {
+  const pfp = await openImport();
+  await pfp.probe('createFolder')(1, 'Mine');
+  const folders = Array.from({length: 1000}, (_, i) => ({
+    id: `folder-many-${i}`, name: `Many ${i}`, sortOrder: i, pinned: false,
+    createdAt: BASE_TIME, updatedAt: BASE_TIME, deletedAt: null}));
+  await paste(pfp, exportText([], {folders}), previewed(pfp));
+  assert.match(preview(pfp),
+      /This would make 1,001 folders, over the limit of 1,000/);
+  assert.equal(apply(pfp).disabled, true);
+  // Applied all the same (another tab, a sync), it is refused whole.
+  const user = {id: 1, name: 'tester'};
+  const parsed = pfp.probe('parseImport')(exportText([], {folders}), user,
+      Date.now());
+  const error = await pfp.probe('applyImport')(user, parsed,
+      {includeMemos: true, skip: new Set()}).then(() => null,
+      (err) => err.message);
+  assert.equal(error, 'folders full');
+  assert.equal(plain(await pfp.probe('listFolders')(1)).length, 1);
+});
+
 test('a long Sync preview shows its pages 200 at a time after the first ' +
     'twenty, the button keeping the focus (P1)', async () => {
   const pfp = await openImport();

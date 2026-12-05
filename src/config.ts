@@ -11,7 +11,8 @@ export const LIST_PATH = '/favorite_pages';
 export const DB_NAME = 'PersonalFavoritePagesDB';
 // The IndexedDB version doubles as the record schema version (PLAN D1-5).
 // 2 (v2.2.0, feature B) adds STORE_PAGE_STATE; the page records are as in 1.
-export const DB_VERSION = 2;
+// 3 (v2.5.0, feature F) adds STORE_FOLDERS; a page record may name one.
+export const DB_VERSION = 3;
 export const STORE_PAGES = 'pages';
 export const STORE_SETTINGS = 'settings';
 /**
@@ -19,6 +20,11 @@ export const STORE_SETTINGS = 'settings';
  * the page's id. This device's own: never exported.
  */
 export const STORE_PAGE_STATE = 'page_state';
+/**
+ * The account's folders (feature F): one level, a page in one folder or
+ * none. Synced and exported like pages, removals as tombstones.
+ */
+export const STORE_FOLDERS = 'folders';
 export const SETTINGS_KEY = 'global';
 
 // Character limits, shown as counters in the save dialog (Resolved 29,
@@ -34,6 +40,22 @@ export const MEMO_MAX = 1000;
 export const ENTRY_LIMIT = 10000;
 /** The error savePage and applyImport throw at ENTRY_LIMIT. */
 export const FULL_ERROR = 'list full';
+/**
+ * A folder's name, in characters: as long as Danbooru lets a favorite
+ * group's be (favorite_group.rb at 863ec6c).
+ */
+export const FOLDER_NAME_MAX = 170;
+/** Folders per account, removals not counted (feature F). */
+export const FOLDER_LIMIT = 1000;
+/** The error the folder functions throw at FOLDER_LIMIT. */
+export const FOLDERS_FULL_ERROR = 'folders full';
+/** The error createFolder and renameFolder throw for a name left empty. */
+export const FOLDER_NAME_EMPTY_ERROR = 'folder name empty';
+/**
+ * The error they throw for a name another live folder of the account has,
+ * letter case aside (folderNameKey).
+ */
+export const FOLDER_EXISTS_ERROR = 'folder exists';
 /**
  * Pages one account can watch for new items (feature C): each costs a
  * request at most every ten minutes, when the list or the panel opens.
@@ -528,6 +550,8 @@ export const IMPORT_REASONS = Object.freeze({
   self: 'the list page itself',
   malformed: 'malformed',
   duplicate: 'duplicates',
+  folder: 'malformed folders',
+  folderDuplicate: 'duplicate folders',
 });
 
 // Characters that must stay percent-encoded when a URL part is shown

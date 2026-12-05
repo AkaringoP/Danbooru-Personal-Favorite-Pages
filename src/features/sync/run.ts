@@ -20,6 +20,7 @@
 //   comes from the key. A file that does not open is never overwritten:
 //   the sync stops with the reason.
 import {
+  FOLDERS_FULL_ERROR,
   FULL_ERROR,
   LOG_PREFIX,
   SYNC_PURGE_MARGIN_MS,
@@ -39,6 +40,7 @@ import type {User} from '../../model/user';
 import {notifyPagesChanged, runAll, syncArrivals} from '../../registry';
 import {pageWriteListeners} from '../../storage/db';
 import {isActive, type ActiveRecord} from '../../model/record';
+import {dropFolders, listAllFolders} from '../../storage/folders';
 import {
   deletePages,
   listAllRecords,
@@ -56,8 +58,22 @@ import {
 import {exportData} from '../export';
 import {applyImport} from '../import/apply';
 import {canHoldWatch} from '../../model/watch';
-import {parseImport, type ParsedImport, type SyncEntry} from '../import/parse';
-import {SyncFileError, dataFileName, digest, seal, unseal} from './cipher';
+import {
+  parseImport,
+  type FolderEntry,
+  type ParsedImport,
+  type SyncEntry,
+} from '../import/parse';
+import {folderNameKey, foldersInUse, isActiveFolder} from '../../model/folder';
+import {
+  SYNC_VERSION,
+  SyncFileError,
+  dataFileName,
+  digest,
+  seal,
+  sealedVersion,
+  unseal,
+} from './cipher';
 import {syncAccessFor} from './connection';
 import {GitHubError, type GitHubAccess} from './github';
 import {gistFileStore, type StoredFile, type SyncStore} from './gist';
@@ -76,7 +92,8 @@ export type SyncReason = 'open' | 'change' | 'now';
  * Why a sync stopped, as kept in the state row: a GitHubError's failure,
  * a SyncFileError's problem, 'keyGone' (the key Gist was deleted: the
  * user chooses), 'unreadable' (the file is no Sync export of this
- * account), 'full' (merging would pass ENTRY_LIMIT), 'tooBig' (the list
+ * account), 'full' (merging would pass ENTRY_LIMIT), 'foldersFull'
+ * (merging would pass FOLDER_LIMIT, feature F), 'tooBig' (the list
  * here would make a file no device could read back), 'error' (anything
  * else), 'stale' (this device's last sync is older than the tombstones
  * are kept: the user chooses how to merge).
@@ -127,13 +144,20 @@ class SyncStop extends Error {
  *     their hash.
  */
 async function localList(user: User): Promise<{text: string; hash: string}> {
-  const data = exportData(user, await listAllRecords(user.id), {
-    kind: 'sync',
-    includeMemos: true,
-  });
+  const [records, folders] = await Promise.all([
+    listAllRecords(user.id),
+    listAllFolders(user.id),
+  ]);
+  const data = exportData(
+    user,
+    records,
+    {kind: 'sync', includeMemos: true},
+    folders,
+  );
   return {
     text: JSON.stringify(data),
-    hash: await digest(JSON.stringify(data.pages)),
+    // The folders too (feature F): a folder renamed is a change to write.
+    hash: await digest(JSON.stringify([data.pages, data.folders])),
   };
 }
 
@@ -150,32 +174,51 @@ async function localList(user: User): Promise<{text: string; hash: string}> {
  * addresses now read the same are one), a watch stands only where the
  * merge would keep it (`withWatch`), and removals about to be purged
  * are left out on both sides.
+ * The folders are compared the same way, a merged folder's removal kept
+ * while a live page reads through it (foldersInUse, as the purge keeps it).
  * @param here The list here, as parseImport read its export.
- * @param file The file's entries, as parseImport gave them.
- * @param now The time the file was read with.
+ * @param file The file, as parseImport gave it.
+ * @param now
  */
-function sameAsFile(
-  here: ParsedImport,
-  file: SyncEntry[],
-  now: number,
-): boolean {
+function sameAsFile(here: ParsedImport, file: SyncFile, now: number): boolean {
   if (!here.ok || here.mode !== 'sync') return false;
   const purgedFrom = now - SYNC_TOMBSTONE_TTL_MS + SYNC_PURGE_MARGIN_MS;
-  const text = (entries: SyncEntry[]) =>
-    JSON.stringify(
-      entries
-        .filter(
-          entry => entry.deletedAt === null || entry.deletedAt > purgedFrom,
-        )
-        .map(entry =>
-          entry.watch && (entry.deletedAt !== null || !canHoldWatch(entry.url))
-            ? {...entry, watch: false}
-            : entry,
-        )
-        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+  const byId = <T extends {id: string}>(entries: T[]) =>
+    entries.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const text = ({pages, folders}: SyncFile) => {
+    const all = folders ?? [];
+    const used = foldersInUse(
+      new Map(all.map(folder => [folder.id, folder])),
+      pages,
     );
-  return text(here.pages) === text(file);
+    return JSON.stringify([
+      byId(
+        pages
+          .filter(
+            entry => entry.deletedAt === null || entry.deletedAt > purgedFrom,
+          )
+          .map(entry =>
+            entry.watch &&
+            (entry.deletedAt !== null || !canHoldWatch(entry.url))
+              ? {...entry, watch: false}
+              : entry,
+          ),
+      ),
+      byId(
+        all.filter(
+          folder =>
+            folder.deletedAt === null ||
+            folder.deletedAt > purgedFrom ||
+            used.has(folder.id),
+        ),
+      ),
+    ]);
+  };
+  return text(here) === text(file);
 }
+
+/** A Sync file's entries, as parseImport gave them. */
+type SyncFile = {pages: SyncEntry[]; folders: FolderEntry[] | null};
 
 /**
  * @param fails Syncs that failed in a row, one at least.
@@ -309,15 +352,19 @@ async function syncClaimed(
   const {place} = read;
   let counts: Record<string, number> = {};
   const now = Date.now();
-  let file: SyncEntry[] | null = null;
+  let file: SyncFile | null = null;
+  // A file an older version wrote is written again in this one, changed
+  // or not, so a 2.4.x device stops at it (F-6).
+  let older = false;
   const got = read.file;
   if (got !== 'unchanged' && got.text !== null) {
+    older = sealedVersion(got.text) < SYNC_VERSION;
     const text = await unseal(place.key, user.id, got.text);
     const parsed = parseImport(text, user, now);
     if (!parsed.ok || parsed.mode !== 'sync') {
       throw new SyncStop('unreadable');
     }
-    file = parsed.pages;
+    file = parsed;
     // Away longer than removals are kept: the file may lack pages removed
     // elsewhere whose tombstones are gone, and merging would bring them
     // back. The user chooses.
@@ -336,14 +383,39 @@ async function syncClaimed(
           !inFile.has(record.id) &&
           !inFile.has(record.url),
       );
+    // Live folders here the file has under neither id nor name, unchanged
+    // here since this device last synced (F.3). A file from before folders
+    // says nothing of them.
+    const fileFolders = parsed.folders;
+    const lackingFolders = async () => {
+      if (fileFolders === null) return [];
+      const known = new Set(
+        fileFolders.flatMap(folder =>
+          folder.deletedAt === null
+            ? [folder.id, `name:${folderNameKey(folder.name)}`]
+            : [folder.id],
+        ),
+      );
+      return (await listAllFolders(user.id))
+        .filter(
+          folder =>
+            isActiveFolder(folder) &&
+            folder.updatedAt <= last.syncedAt &&
+            !known.has(folder.id) &&
+            !known.has(`name:${folderNameKey(folder.name)}`),
+        )
+        .map(folder => folder.id);
+    };
     // Asked before anything is merged, so a no leaves the list as it was.
     let dropping = new Set<string>();
+    let droppingFolders = new Set<string>();
     if (stale === 'drop') {
       const gone = await lacking();
       if (gone.length && confirmDrop && !(await confirmDrop(gone))) {
         throw new SyncStop('stale');
       }
       dropping = new Set(gone.map(record => record.id));
+      droppingFolders = new Set(await lackingFolders());
     }
     counts = await applyImport(user, parsed, {
       includeMemos: true,
@@ -359,7 +431,21 @@ async function syncClaimed(
           gone.map(record => record.id),
         ));
     }
-    if ((counts.added ?? 0) + (counts.updated ?? 0) + (counts.removed ?? 0)) {
+    if (droppingFolders.size) {
+      // Then the folders, those left empty: a page in one that changed
+      // here while away keeps it.
+      const gone = (await lackingFolders()).filter(id =>
+        droppingFolders.has(id),
+      );
+      const dropped = await dropFolders(user.id, new Set(gone), last.syncedAt);
+      if (dropped) counts.folders = (counts.folders ?? 0) + dropped;
+    }
+    if (
+      (counts.added ?? 0) +
+      (counts.updated ?? 0) +
+      (counts.removed ?? 0) +
+      (counts.folders ?? 0)
+    ) {
       notifyPagesChanged();
     }
     if ((counts.added ?? 0) + (counts.updated ?? 0)) runAll(syncArrivals);
@@ -381,7 +467,7 @@ async function syncClaimed(
   const same =
     got === 'unchanged'
       ? local.hash === last.hash
-      : file !== null && sameAsFile(readBack(), file, now);
+      : file !== null && !older && sameAsFile(readBack(), file, now);
   if (same) {
     const fileVersion = got === 'unchanged' ? last.fileVersion : got.version;
     return {wrote: false, counts, ...left, fileVersion};
@@ -409,6 +495,9 @@ function stopOf(err: unknown): SyncStop {
   if (err instanceof SyncFileError) return new SyncStop(err.problem);
   if (err instanceof Error && err.message === FULL_ERROR) {
     return new SyncStop('full');
+  }
+  if (err instanceof Error && err.message === FOLDERS_FULL_ERROR) {
+    return new SyncStop('foldersFull');
   }
   console.warn(LOG_PREFIX, 'sync failed', err);
   return new SyncStop('error');

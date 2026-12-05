@@ -671,7 +671,8 @@ test('Sync export: every record, removals last; Share: saved pages only',
       const sync = plain(fn('exportData')(ME, records,
           {kind: 'sync', includeMemos: false}));
       assert.deepEqual(Object.keys(sync), ['schema_version', 'exported_at',
-        'user_id', 'user_name', 'kind', 'pages']);
+        'user_id', 'user_name', 'kind', 'pages', 'folders']);
+      assert.deepEqual(sync.folders, [], 'written, empty or not');
       assert.deepEqual([sync.schema_version, sync.user_id, sync.user_name,
         sync.kind], [1, 1, 'tester', 'sync']);
       assert.deepEqual(sync.pages.map((p) => p.id),

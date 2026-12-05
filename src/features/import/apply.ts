@@ -1,11 +1,16 @@
 // Import: writing the plan (phase 2, T2.4 #7; PLAN D10).
 import {
   ENTRY_LIMIT,
+  FOLDER_LIMIT,
+  FOLDERS_FULL_ERROR,
   FULL_ERROR,
+  LOG_PREFIX,
+  STORE_FOLDERS,
   STORE_PAGE_STATE,
   STORE_PAGES,
   STORE_SETTINGS,
 } from '../../config';
+import type {FolderRecord} from '../../model/folder';
 import type {User} from '../../model/user';
 import {newId, requestToPromise, withStores} from '../../storage/db';
 import {isWatched, type PageRecord} from '../../model/record';
@@ -16,9 +21,12 @@ import {
   noteNewItems,
   putWatchState,
 } from '../../storage/page-state';
+import {listAllFolders} from '../../storage/folders';
 import {getAllForUser, listAllRecords} from '../../storage/pages';
+import {getFoldersForUser} from '../../storage/scope';
 import type {ReadImport} from './parse';
 import {planAdd, planSync, savedAfter} from './plan';
+import {folderChanges, foldersAfter, planFolders} from './plan-folders';
 
 /**
  * Applies an import in one transaction, planned again on what is stored
@@ -28,7 +36,11 @@ import {planAdd, planSync, savedAfter} from './plan';
  * given another address loses its state (feature B), and one no longer
  * watched its starting point (feature C); a record that takes the place
  * of one here at the same address takes its state over. Any failure
- * leaves the list as it was.
+ * leaves the list as it was. A Sync import merges the folders in the same
+ * transaction (feature F); a folder id that is another account's on this
+ * browser is not written over, and its pages show in no folder. Past
+ * ENTRY_LIMIT pages it throws FULL_ERROR, past FOLDER_LIMIT folders
+ * FOLDERS_FULL_ERROR.
  *
  * The plan is made once before, without a write transaction: an import
  * that changes nothing (most syncs) then writes nothing, and nobody is
@@ -36,26 +48,81 @@ import {planAdd, planSync, savedAfter} from './plan';
  * @param user
  * @param parsed What parseImport returned.
  * @param options Add mode.
- * @return The counts.
+ * @return The counts; `folders`, the folders it changed (folderChanges).
  */
 export async function applyImport(
   user: User,
   parsed: ReadImport,
   options: {includeMemos: boolean; skip: Set<string>},
 ): Promise<Record<string, number>> {
-  const planFor = (local: PageRecord[]) =>
+  const planFor = (local: PageRecord[], folders: FolderRecord[]) =>
     parsed.mode === 'sync'
-      ? planSync(user.id, local, parsed.pages)
-      : planAdd(user.id, local, parsed.pages, {...options, now: Date.now()});
-  const first = planFor(await listAllRecords(user.id));
-  if (!first.puts.length && !first.deletes.length) return first.counts;
+      ? {
+          pages: planSync(
+            user.id,
+            local,
+            parsed.pages,
+            parsed.folders !== null,
+          ),
+          folders: planFolders(user.id, folders, parsed.folders),
+        }
+      : {
+          pages: planAdd(user.id, local, parsed.pages, {
+            ...options,
+            now: Date.now(),
+            folders,
+          }),
+          folders: null,
+        };
+  // `folders` only when the folders changed, so the counts of a list
+  // without folders read as before.
+  const counted = ({pages, folders}: ReturnType<typeof planFor>) => {
+    const changed = folders ? folderChanges(folders) : 0;
+    return changed ? {...pages.counts, folders: changed} : pages.counts;
+  };
+  const [records, folders] = await Promise.all([
+    listAllRecords(user.id),
+    listAllFolders(user.id),
+  ]);
+  const first = planFor(records, folders);
+  if (
+    !first.pages.puts.length &&
+    !first.pages.deletes.length &&
+    !first.folders?.puts.length
+  ) {
+    return counted(first);
+  }
   return withStores(
-    [STORE_PAGES, STORE_PAGE_STATE, STORE_SETTINGS],
+    [STORE_PAGES, STORE_PAGE_STATE, STORE_SETTINGS, STORE_FOLDERS],
     'readwrite',
-    async (store, state, settings) => {
+    async (store, state, settings, folderStore) => {
       const local = await getAllForUser(store, user.id);
-      const plan = planFor(local);
+      const whole = planFor(
+        local,
+        await getFoldersForUser(folderStore, user.id),
+      );
+      const plan = whole.pages;
       if (savedAfter(local, plan) > ENTRY_LIMIT) throw new Error(FULL_ERROR);
+      if (whole.folders && foldersAfter(whole.folders) > FOLDER_LIMIT) {
+        throw new Error(FOLDERS_FULL_ERROR);
+      }
+      if (whole.folders) {
+        const puts = whole.folders.puts;
+        const stored: Array<FolderRecord | undefined> = await Promise.all(
+          puts.map(folder => requestToPromise(folderStore.get(folder.id))),
+        );
+        const theirs = puts.filter(
+          (_, i) => stored[i] !== undefined && stored[i]!.userId !== user.id,
+        );
+        if (theirs.length) {
+          console.warn(LOG_PREFIX, 'import: folder ids of another account');
+        }
+        await Promise.all(
+          puts
+            .filter(folder => !theirs.includes(folder))
+            .map(folder => requestToPromise(folderStore.put(folder))),
+        );
+      }
       const own = new Map(local.map(record => [record.id, record]));
       const ownByUrl = new Map(local.map(record => [record.url, record]));
       const deleted = new Set(plan.deletes.filter(id => own.has(id)));
@@ -120,7 +187,7 @@ export async function applyImport(
       );
       await noteNewItems(settings, user.id, handed);
       await forgetPageState(state, [...deleted, ...moved]);
-      return plan.counts;
+      return counted(whole);
     },
   );
 }

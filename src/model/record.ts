@@ -28,6 +28,18 @@ export interface PageRecord {
    * removed and whose address can be watched (`canHoldWatch`).
    */
   watch?: true;
+  /**
+   * The folder it is in (feature F); absent when in none. A folder since
+   * removed or never seen here leaves it in none (resolveFolder).
+   */
+  folderId?: string;
+  /**
+   * When it last went into a folder or out of one, or was placed anew
+   * (saved, saved again): its folder and its place there (`sortOrder`)
+   * sync on their own, the side with the later `folderAt` keeping them
+   * (F-13). Absent means 0: never moved.
+   */
+  folderAt?: number;
 }
 
 /** A record that is not a tombstone. */
@@ -90,6 +102,26 @@ export function withWatch<T extends PageRecord>(
 }
 
 /**
+ * @param record
+ * @param folderId The folder it goes into; null for none.
+ * @param at The time of the move: `folderAt`.
+ * @return A copy in that folder, with `folderId` stored as the record
+ *     keeps it.
+ */
+export function withFolder<T extends PageRecord>(
+  record: T,
+  folderId: string | null,
+  at: number,
+): T {
+  const {folderId: _old, ...rest} = record;
+  return (
+    folderId === null
+      ? {...rest, folderAt: at}
+      : {...rest, folderId, folderAt: at}
+  ) as T;
+}
+
+/**
  * @param page A record, or an object with its `pinned` field.
  * @return Whether it is pinned to the top (Resolved 52).
  */
@@ -113,6 +145,8 @@ export function sameContent(a: PageRecord, b: PageRecord): boolean {
     a.deletedAt === b.deletedAt &&
     a.createdAt === b.createdAt &&
     isTagMemoOn(a) === isTagMemoOn(b) &&
-    isWatched(a) === isWatched(b)
+    isWatched(a) === isWatched(b) &&
+    a.folderId === b.folderId &&
+    (a.folderAt ?? 0) === (b.folderAt ?? 0)
   );
 }

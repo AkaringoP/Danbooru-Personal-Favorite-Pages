@@ -271,7 +271,10 @@ test('a v2.3.0 Backup is read as this account\'s, and this build writes ' +
   const records = await pfp.probe('listAllRecords')(1);
   const mine = plain(pfp.probe('exportData')(USER, records,
       {kind: 'sync', includeMemos: true}));
-  assert.deepEqual(Object.keys(mine).sort(), Object.keys(V23).sort());
+  // Only `folders` is new (v2.5.0, feature F), and empty for these pages.
+  assert.deepEqual(Object.keys(mine).sort(),
+      [...Object.keys(V23), 'folders'].sort());
+  assert.deepEqual(mine.folders, []);
   assert.deepEqual(mine.pages, V23.pages);
   assert.equal(mine.schema_version, V23.schema_version);
 });
@@ -619,3 +622,232 @@ test('another account\'s large file in the data Gist is neither ' +
   assert.deepEqual(await active(two), ['a', 'b']);
   assert.equal(raws, 0);
 });
+
+// --------------------------------------------------------------------------
+// A device still on the published v2.4.1 (test/fixtures/v2.4.1.user.js,
+// the build branch's bundle at 4934a21) beside this build (F.1, F-6). It
+// has no probe: its database is read and written from here, and it syncs
+// as its pages open.
+
+const V241 = readFileSync(
+    new URL('./fixtures/v2.4.1.user.js', import.meta.url), 'utf8');
+const DB_NAME = 'PersonalFavoritePagesDB';
+
+/**
+ * Runs `work` on one store of the browser's database, as stored; undefined
+ * while the script has not made the database (it is not made here).
+ */
+function inStore(indexedDB, name, mode, work) {
+  return new Promise((resolve, reject) => {
+    const opening = indexedDB.open(DB_NAME);
+    opening.onupgradeneeded = () => opening.transaction.abort();
+    opening.onerror = (event) => {
+      event.preventDefault();
+      resolve(undefined);
+    };
+    opening.onsuccess = () => {
+      const db = opening.result;
+      if (!db.objectStoreNames.contains(name)) {
+        db.close();
+        resolve(undefined);
+        return;
+      }
+      try {
+        const tx = db.transaction(name, mode);
+        const request = work(tx.objectStore(name));
+        tx.oncomplete = () => {
+          db.close();
+          resolve(request?.result);
+        };
+        tx.onerror = () => reject(tx.error);
+      } catch (err) {
+        db.close();
+        reject(err);
+      }
+    };
+  });
+}
+
+const storedPages = (device) =>
+  inStore(device.indexedDB, 'pages', 'readonly', (store) => store.getAll());
+const syncState = async (device) =>
+  (await inStore(device.indexedDB, 'settings', 'readonly',
+      (store) => store.get('sync:1')))?.value;
+
+/**
+ * A page of the browser running v2.4.1. Its sync starts as it opens; due
+ * because the state row says it last tried long ago.
+ * @return {!Promise<{state: !Object, page: !Object}>} The state row
+ *     once the sync ended, and the page.
+ */
+async function openOld(github, device) {
+  await synced(device);
+  const before = await syncState(device);
+  if (before) {
+    await inStore(device.indexedDB, 'settings', 'readwrite',
+        (store) => store.put({key: 'sync:1',
+          value: {...before, triedAt: 0, claimedAt: 0}}));
+  }
+  const page = open(github, device, {source: V241});
+  return {state: await synced(device, true), page};
+}
+
+/**
+ * @param {!Object} device
+ * @param {boolean=} expected A sync is on its way: wait for it to end.
+ * @return The browser's sync state row once no sync holds the claim.
+ */
+async function synced(device, expected = false) {
+  let state;
+  await waitFor(async () => {
+    state = await syncState(device);
+    if (state === undefined) return !expected;
+    return state.triedAt > 0 && !state.claimedAt;
+  }, 5000);
+  return state;
+}
+
+/** Turns sync on for the v2.4.1 browser as this build's device has it. */
+function shareConnection(from, to) {
+  for (const name of ['syncConnection', 'syncKey']) {
+    to.gmValues.set(name, from.gmValues.get(name));
+  }
+}
+
+/** Saves a page into the v2.4.1 browser's database, as its save would. */
+async function saveOld(device, url, title) {
+  const now = Date.now();
+  const pages = await storedPages(device);
+  const record = {
+    // An id the import reader takes (IMPORT_ID_PATTERN: 8 characters).
+    id: `old-${String(pages.length).padStart(4, '0')}`, userId: 1,
+    url: `${SITE}${url}`, title, memo: '', type: 'post-search',
+    sortOrder: Math.min(0, ...pages.map((p) => p.sortOrder)) - 1000,
+    pinned: false, createdAt: now, updatedAt: now, deletedAt: null,
+  };
+  await inStore(device.indexedDB, 'pages', 'readwrite',
+      (store) => store.put(record));
+}
+
+const activeOld = async (device) => (await storedPages(device))
+    .filter((r) => !r.deletedAt)
+    .map((r) => r.url.replace(`${SITE}/posts?tags=`, '')).sort();
+
+/** The envelope version of the account's file in the data Gist. */
+function fileVersion(github, device, name) {
+  const key = JSON.parse(device.gmValues.get('syncKey'));
+  return JSON.parse(github.gists.get(key.dataGistId).files.get(name)).version;
+}
+
+test('a file v2.4.1 wrote is merged here and written again in version 2, ' +
+    'which stops v2.4.1 (F-6)', async () => {
+  const github = new FakeGitHub();
+  const a = browser();
+  const old = browser();
+  const one = open(github, a);
+  await seed(one, [{url: '/posts?tags=from_new'}]);
+  await connect(one);
+  shareConnection(a, old);
+  const key = JSON.parse(a.gmValues.get('syncKey'));
+  const name = await one.probe('dataFileName')(key, 1);
+  const gist = github.gists.get(key.dataGistId);
+  assert.equal(fileVersion(github, a, name), 2);
+  // As if v2.4.1 had synced first: the file is its own, version 1, under
+  // the same name and key (the key's derivation stays at 1).
+  gist.files.delete(name);
+  gist.revision++;
+  // Its first page makes its database; then it saves a page and syncs.
+  await openOld(github, old);
+  await saveOld(old, '/posts?tags=from_old', 'Old');
+  const first = await openOld(github, old);
+  assert.equal(first.state.error, '');
+  assert.equal(fileVersion(github, a, name), 1);
+  // This build reads it, merges it, and writes it in version 2 at once,
+  // though the merged list differs from the file only by its own page.
+  await sync(one);
+  assert.deepEqual(await active(one), ['from_new', 'from_old']);
+  assert.equal(fileVersion(github, a, name), 2);
+  // v2.4.1 changes its list and syncs: it stops, writes nothing, and
+  // keeps its list as it was.
+  const newer = gist.files.get(name);
+  await saveOld(old, '/posts?tags=later', 'Later');
+  const {state, page} = await openOld(github, old);
+  assert.equal(state.error, 'version');
+  assert.equal(gist.files.get(name), newer);
+  assert.deepEqual(page.gmRequests.filter((r) => r.method !== 'GET'), []);
+  assert.deepEqual(await activeOld(old), ['from_old', 'later']);
+});
+
+test('a file in version 1 with nothing new is written again in version 2 ' +
+    '(F-6)', async () => {
+  const github = new FakeGitHub();
+  const a = browser();
+  const old = browser();
+  const one = open(github, a);
+  await connect(one);
+  shareConnection(a, old);
+  const key = JSON.parse(a.gmValues.get('syncKey'));
+  const name = await one.probe('dataFileName')(key, 1);
+  const gist = github.gists.get(key.dataGistId);
+  gist.files.delete(name);
+  gist.revision++;
+  await openOld(github, old);
+  assert.equal(fileVersion(github, a, name), 1, 'an empty list, from 2.4.1');
+  const outcome = await sync(one);
+  assert.equal(outcome.wrote, true);
+  assert.equal(fileVersion(github, a, name), 2);
+  assert.equal((await sync(one)).wrote, false, 'once');
+});
+
+test('a list with folders reaches another device whole', async () => {
+  const github = new FakeGitHub();
+  const a = browser();
+  const one = open(github, a);
+  const two = open(github, browser());
+  const art = plain(await one.probe('createFolder')(1, 'Art'));
+  await one.probe('savePage')(1, {url: `${SITE}/posts?tags=in_art`,
+    title: 'In Art', folderId: art.id});
+  await one.probe('savePage')(1, {url: `${SITE}/posts?tags=loose`,
+    title: 'Loose'});
+  await connect(one);
+  await connect(two);
+  const folders = plain(await two.probe('listFolders')(1));
+  assert.deepEqual(folders.map((f) => [f.id, f.name]), [[art.id, 'Art']]);
+  const pages = await storedRecords(two);
+  const inArt = pages.find((p) => p.url.endsWith('in_art'));
+  assert.equal(inArt.folderId, art.id);
+  assert.ok(!('folderId' in pages.find((p) => p.url.endsWith('loose'))));
+  // A rename alone is a change to send.
+  await two.probe('renameFolder')(1, art.id, 'Artists');
+  assert.equal((await sync(two)).wrote, true);
+  const outcome = await sync(one);
+  assert.equal(outcome.counts.folders, 1);
+  assert.deepEqual(plain(await one.probe('listFolders')(1)).map((f) => f.name),
+      ['Artists']);
+  assert.equal(await rounds([one, two]), false, 'and then they rest');
+});
+
+test('a folder renamed here is written though the file changed meanwhile',
+    async () => {
+      const github = new FakeGitHub();
+      const one = open(github, browser());
+      const two = open(github, browser());
+      const art = plain(await one.probe('createFolder')(1, 'Art'));
+      await connect(one);
+      await connect(two);
+      // One renames a folder; two saves a page and writes first.
+      await one.probe('renameFolder')(1, art.id, 'Artists');
+      await two.probe('savePage')(1, {url: `${SITE}/posts?tags=new`,
+        title: 'New'});
+      assert.equal((await sync(two)).wrote, true);
+      // One reads the changed file, merges the page in, and writes the
+      // rename, which the file lacks.
+      const outcome = await sync(one);
+      assert.equal(outcome.counts.added, 1);
+      assert.equal(outcome.wrote, true);
+      await sync(two);
+      assert.deepEqual(
+          plain(await two.probe('listFolders')(1)).map((f) => f.name),
+          ['Artists']);
+      assert.equal(await rounds([one, two]), false);
+    });

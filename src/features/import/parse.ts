@@ -17,6 +17,7 @@ import {
   IMPORT_NAME_MAX,
   PREFILLED_FORM_PATTERN,
 } from '../../config';
+import {cleanFolderName} from '../../model/folder';
 import {isPlainObject} from '../../model/json';
 import {
   cleanMemo,
@@ -37,12 +38,33 @@ export type SyncEntry = AddEntry & {
   tagMemo?: boolean;
   /** Absent in files from before v2.3: the record here keeps its own. */
   watch?: boolean;
+  /**
+   * The page's folder (feature F); absent for none. A file without
+   * `folders` (from before v2.5) says nothing of it: the record here keeps
+   * its own.
+   */
+  folderId?: string;
+  /** When its folder was last set (F-13); absent is never. */
+  folderAt?: number;
   id: string;
   sortOrder: number;
   pinned: boolean;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
+};
+
+/** A folder of a file in Sync mode (feature F), minus the account. */
+export type FolderEntry = {
+  id: string;
+  /** Cleaned (cleanFolderName); empty only on a removal. */
+  name: string;
+  sortOrder: number;
+  pinned: boolean;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+  mergedInto?: string;
 };
 
 export type ImportMode = 'sync' | 'add';
@@ -55,6 +77,8 @@ export type ParsedImport =
       mode: 'sync';
       userName: string;
       pages: SyncEntry[];
+      /** Null for a file from before folders: those here are kept. */
+      folders: FolderEntry[] | null;
       invalid: Record<string, number>;
     }
   | {
@@ -164,7 +188,9 @@ export function readImportedPage(
     (raw.deletedAt !== null && deletedAt === null) ||
     !['boolean', 'undefined'].includes(typeof raw.pinned) ||
     !['boolean', 'undefined'].includes(typeof raw.tagMemo) ||
-    !['boolean', 'undefined'].includes(typeof raw.watch)
+    !['boolean', 'undefined'].includes(typeof raw.watch) ||
+    !isOptionalId(raw.folderId) ||
+    (raw.folderAt !== undefined && importedTime(raw.folderAt, now) === null)
   ) {
     return {ok: false, reason: 'malformed'};
   }
@@ -178,9 +204,74 @@ export function readImportedPage(
       pinned: raw.pinned === true,
       ...(typeof raw.tagMemo === 'boolean' ? {tagMemo: raw.tagMemo} : {}),
       ...(typeof raw.watch === 'boolean' ? {watch: raw.watch} : {}),
+      ...(typeof raw.folderId === 'string' ? {folderId: raw.folderId} : {}),
+      ...(raw.folderAt === undefined
+        ? {}
+        : {folderAt: importedTime(raw.folderAt, now)!}),
       createdAt,
       updatedAt,
       deletedAt,
+    },
+  };
+}
+
+/** @return Whether it is an id an entry may name, or none (null too). */
+function isOptionalId(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === 'string' && IMPORT_ID_PATTERN.test(value))
+  );
+}
+
+/**
+ * One folder of a file in Sync mode (feature F), rebuilt from its allowed
+ * fields, its name cleaned as saving cleans it. A live folder needs a
+ * name; a removal may have none (removeFolder keeps none).
+ * @param raw
+ * @param now
+ */
+export function readImportedFolder(
+  raw: unknown,
+  now: number,
+): {ok: true; folder: FolderEntry} | {ok: false} {
+  if (!isPlainObject(raw)) return {ok: false};
+  const createdAt = importedTime(raw.createdAt, now);
+  const updatedAt = importedTime(raw.updatedAt, now);
+  const deletedAt =
+    raw.deletedAt === null ? null : importedTime(raw.deletedAt, now);
+  const name = typeof raw.name === 'string' ? cleanFolderName(raw.name) : '';
+  if (
+    typeof raw.id !== 'string' ||
+    !IMPORT_ID_PATTERN.test(raw.id) ||
+    typeof raw.name !== 'string' ||
+    (deletedAt === null && !name) ||
+    !Number.isFinite(raw.sortOrder) ||
+    createdAt === null ||
+    updatedAt === null ||
+    (raw.deletedAt !== null && deletedAt === null) ||
+    !['boolean', 'undefined'].includes(typeof raw.pinned) ||
+    !isOptionalId(raw.mergedInto)
+  ) {
+    return {ok: false};
+  }
+  return {
+    ok: true,
+    folder: {
+      id: raw.id,
+      name,
+      // Number.isFinite has just said it is a number.
+      sortOrder: raw.sortOrder as number,
+      pinned: raw.pinned === true,
+      createdAt,
+      updatedAt,
+      deletedAt,
+      // Only a removal names the folder it was merged into: a live folder
+      // that did would hand it to its removal (removeFolder keeps the
+      // record), and a page later put in it would read as in the other.
+      ...(typeof raw.mergedInto === 'string' && deletedAt !== null
+        ? {mergedInto: raw.mergedInto}
+        : {}),
     },
   };
 }
@@ -260,6 +351,17 @@ export function parseImport(
   }
   const mode =
     data.kind === 'sync' && data.user_id === user.id ? 'sync' : 'add';
+  if (
+    mode === 'sync' &&
+    data.folders !== undefined &&
+    (!Array.isArray(data.folders) || data.folders.length > IMPORT_MAX_ENTRIES)
+  ) {
+    return fail(
+      Array.isArray(data.folders)
+        ? 'This has too many entries.'
+        : 'This is not a Favorite Pages export.',
+    );
+  }
   const pages = [];
   const invalid: Record<string, number> = {};
   const seen = new Set();
@@ -286,8 +388,31 @@ export function parseImport(
     typeof data.user_name === 'string'
       ? cleanText(data.user_name, IMPORT_NAME_MAX, false)
       : '';
+  if (mode === 'add') {
+    // Add mode takes pages only (F-7 decides what it does with folders).
+    return {ok: true, mode, userName, pages, invalid} as ParsedImport;
+  }
+  let folders: FolderEntry[] | null = null;
+  if (Array.isArray(data.folders)) {
+    folders = [];
+    const ids = new Set<string>();
+    for (const raw of data.folders) {
+      const read = readImportedFolder(raw, now);
+      const why = !read.ok
+        ? 'folder'
+        : ids.has(read.folder.id)
+          ? 'folderDuplicate'
+          : null;
+      if (why) {
+        invalid[why] = (invalid[why] || 0) + 1;
+      } else if (read.ok) {
+        ids.add(read.folder.id);
+        folders.push(read.folder);
+      }
+    }
+  }
   // The entries are the ones `mode` asked readImportedPage for.
-  return {ok: true, mode, userName, pages, invalid} as ParsedImport;
+  return {ok: true, mode, userName, pages, folders, invalid} as ParsedImport;
 }
 
 /**

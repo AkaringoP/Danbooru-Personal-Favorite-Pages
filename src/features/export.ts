@@ -1,11 +1,13 @@
 // The list page's Export (phase 2, T2.4 #8; PLAN D10).
 import {EXPORT_FILE_PREFIX, EXPORT_SCHEMA_VERSION, LOG_PREFIX} from '../config';
+import {isActiveFolder, type FolderRecord} from '../model/folder';
 import {localDate} from '../model/latest';
 import {sortPages} from '../model/order';
 import {isActive, isPinned, isTagMemoOn, isWatched} from '../model/record';
 import type {PageRecord} from '../model/record';
 import {classify} from '../model/url';
 import type {User} from '../model/user';
+import {listAllFolders} from '../storage/folders';
 import {listAllRecords} from '../storage/pages';
 import {describeError, isOverlayOpen, makeElement} from '../ui/dom';
 import {openModal} from '../ui/modal';
@@ -15,8 +17,9 @@ import {showToast} from '../ui/toast';
 /**
  * The export file (D10). Backup takes every record, removals
  * (tombstones) included, so another device can follow edits, moves and
- * removals. Pins travel too (Resolved 52). `type` is informative: an
- * import works it out again from the URL.
+ * removals. Pins travel too (Resolved 52), and so do the folders, removed
+ * ones included, with each page's folder (feature F). `type` is
+ * informative: an import works it out again from the URL.
  * Share takes the saved pages alone, in the list's order, each an
  * address and a title, memos only on request: no ids, places, pins,
  * times or account id (final review R12), which another user's Add has
@@ -26,11 +29,13 @@ import {showToast} from '../ui/toast';
  * @param records Every record of the account.
  * @param options `kind` is 'sync' or 'share'; `includeMemos` matters for
  *     Share only.
+ * @param folders Every folder of the account (Backup only).
  */
 export function exportData(
   user: User,
   records: PageRecord[],
   {kind, includeMemos}: {kind: string; includeMemos: boolean},
+  folders: readonly FolderRecord[] = [],
 ) {
   const saved = sortPages(records.filter(isActive), 'custom', 'asc');
   if (kind !== 'sync') {
@@ -66,9 +71,32 @@ export function exportData(
       tagMemo: isTagMemoOn(record),
       // Always written too; Add ignores it, Sync takes the newer side.
       watch: isWatched(record),
+      // Only when the record has them: a page never filed reads as in no
+      // folder from a file that has `folders` (F-13).
+      ...(record.folderId === undefined ? {} : {folderId: record.folderId}),
+      ...(record.folderAt === undefined ? {} : {folderAt: record.folderAt}),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       deletedAt: record.deletedAt,
+    })),
+    // Always written, empty or not: a file without it is from before
+    // folders, and the device that reads it keeps its own (F.1).
+    folders: [
+      ...[...folders.filter(isActiveFolder)].sort(
+        (a, b) => a.sortOrder - b.sortOrder,
+      ),
+      ...folders.filter(folder => !isActiveFolder(folder)),
+    ].map(folder => ({
+      id: folder.id,
+      name: folder.name,
+      sortOrder: folder.sortOrder,
+      pinned: isPinned(folder),
+      createdAt: folder.createdAt,
+      updatedAt: folder.updatedAt,
+      deletedAt: folder.deletedAt,
+      ...(folder.mergedInto === undefined
+        ? {}
+        : {mergedInto: folder.mergedInto}),
     })),
   };
 }
@@ -98,8 +126,12 @@ export function exportFileName(user: {name: string}, kind: string): string {
 export async function openExportDialog(user: User): Promise<void> {
   if (isOverlayOpen()) return;
   let records: PageRecord[];
+  let folders: FolderRecord[];
   try {
-    records = await listAllRecords(user.id);
+    [records, folders] = await Promise.all([
+      listAllRecords(user.id),
+      listAllFolders(user.id),
+    ]);
   } catch (err) {
     console.error(LOG_PREFIX, err);
     showToast(describeError(err), {error: true});
@@ -156,10 +188,12 @@ export async function openExportDialog(user: User): Promise<void> {
 
   /** @return Built now, for this press. */
   function build(): {name: string; json: string} {
-    const data = exportData(user, records, {
-      kind: kind(),
-      includeMemos: memoBox.checked,
-    });
+    const data = exportData(
+      user,
+      records,
+      {kind: kind(), includeMemos: memoBox.checked},
+      folders,
+    );
     return {
       name: exportFileName(user, kind()),
       json: JSON.stringify(data, null, 1),
