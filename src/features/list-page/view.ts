@@ -785,13 +785,8 @@ export function createListView(
       'aria-label',
       state.dir === 'asc' ? 'Ascending order' : 'Descending order',
     );
-    const pageIds = (entries: readonly ListEntry[]) =>
-      entries.filter(entry => !isFolderEntry(entry)).map(entry => entry.id);
-    selection.setMatches(
-      countText(folder, matches),
-      pageIds(matches),
-      pageIds(shown),
-    );
+    const ids = (entries: readonly ListEntry[]) => entries.map(({id}) => id);
+    selection.setMatches(countText(folder, matches), ids(matches), ids(shown));
 
     if (!shown.length) {
       const empty = !state.pages.length && !state.liveFolders.length;
@@ -1109,8 +1104,9 @@ export function createListView(
   /**
    * A folder's row at the top of the list (F-5): its name, which opens
    * it, how many pages it holds and how many of them show NEW or need a
-   * look; its pin, its type and when it was made. No tick: a folder is not
-   * selected, its pages are, from inside it (F-16).
+   * look; its pin, its type and when it was made. Its tick selects it for
+   * Export selected… and Remove selected, which take the pages in it
+   * (user request, 2026-12-05; F-16 had none).
    * @param folder
    * @param draggable
    * @param tally Its pages, as folderTallies counts them.
@@ -1150,7 +1146,9 @@ export function createListView(
         : null,
     ];
     row.append(
-      makeElement('td', {className: 'pfp-col-select'}),
+      makeElement('td', {className: 'pfp-col-select'}, [
+        selection.makeTick(folder),
+      ]),
       makeElement('td', {className: 'pfp-col-title'}, [
         makeElement(
           'a',

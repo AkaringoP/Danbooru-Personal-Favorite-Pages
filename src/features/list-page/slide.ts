@@ -2,7 +2,7 @@
 // F.5e; F-19 a, user decision 2026-12-05).
 import {SWIPE_START_PX} from '../../config';
 import {isMobileLayout} from '../../ui/dom';
-import {pageRows} from './state';
+import {tableRows} from './state';
 import type {ListState} from './state';
 
 /** Distance from the window's edge that scrolls the page while sliding. */
@@ -121,7 +121,7 @@ export function createSlide(state: ListState, hooks: SlideHooks): ListSlide {
    * @return Whether the slide could start: its row is still on view.
    */
   function begin(current: Slide): boolean {
-    const rows = pageRows(state);
+    const rows = tableRows(state);
     current.body = rows[0]?.parentElement ?? null;
     const base = current.body?.getBoundingClientRect().top ?? 0;
     current.slots = rows.map(row => ({
@@ -185,7 +185,7 @@ export function createSlide(state: ListState, hooks: SlideHooks): ListSlide {
         .elementFromPoint?.(event.clientX, event.clientY)
         ?.closest<HTMLElement>('.pfp-select-box');
       const startId = slide.startId;
-      const start = pageRows(state)
+      const start = tableRows(state)
         .find(row => row.dataset.id === startId)
         ?.querySelector<HTMLElement>('.pfp-select-box');
       ignoreNextTickClick([start, at]);

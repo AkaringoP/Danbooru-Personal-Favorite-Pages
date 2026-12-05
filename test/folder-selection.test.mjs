@@ -107,7 +107,7 @@ test('the selection line offers Move to folder… and Export selected…, ' +
   assert.deepEqual(pfp.$$('.pfp-bulk-actions button').map((button) =>
     button.getAttribute('aria-label') ?? button.textContent), [
     'Move to folder…', 'Export selected…', 'Remove selected', 'Clear',
-    'More actions for the selected pages',
+    'More actions for the selection',
   ]);
 });
 
@@ -209,6 +209,121 @@ test('a whole Share lists each folder\'s pages where the folder stands',
       assert.deepEqual(data.pages.map((page) => page.title), ['Loose A',
         'Artist one', 'Topic nine', 'Loose B', 'Loose C', 'Tag wiki']);
       assert.ok(data.pages.every((page) => !('folderId' in page)));
+    });
+
+test('a folder has a tick: with one ticked Move to folder… is off, and ' +
+    'Export selected…, Remove selected and Clear stay (user request, ' +
+    '2026-12-05)', async () => {
+  const pfp = await openList(SAMPLE);
+  clickTick(pfp, '[Art]');
+  assert.equal(countLine(pfp), '1 folder selected');
+  assert.equal(pfp.$('.pfp-move-selected').disabled, true);
+  assert.match(pfp.$('.pfp-move-selected').title, /folder cannot go/);
+  for (const name of ['export-selected', 'remove-selected',
+    'clear-selection']) {
+    assert.equal(pfp.$(`.pfp-${name}`).disabled, false, name);
+  }
+  clickTick(pfp, 'Loose B');
+  assert.equal(countLine(pfp), '1 folder and 1 saved page selected');
+  assert.equal(pfp.$('.pfp-move-selected').disabled, true);
+  clickTick(pfp, '[Art]');
+  assert.equal(countLine(pfp), '1 saved page selected');
+  assert.equal(pfp.$('.pfp-move-selected').disabled, false);
+  // In a folder only pages show, as before.
+  rowOf(pfp, '[Art]').querySelector('.pfp-folder-link').click();
+  await waitFor(() => labels(pfp).length === 2);
+  assert.deepEqual(labels(pfp), ['Artist one', 'Topic nine']);
+});
+
+test('Export selected… takes a folder\'s pages, in its order, where it ' +
+    'stands, never the folder', async () => {
+  const pfp = await openList(SAMPLE);
+  clickTick(pfp, 'Loose C');
+  clickTick(pfp, '[Art]');
+  pfp.$('.pfp-export-selected').click();
+  await waitFor(() => dialog(pfp));
+  assert.equal(pfp.$('.pfp-export-summary').textContent,
+      '3 saved pages, without memos.');
+  [...dialog(pfp).querySelectorAll('button')]
+      .find((button) => button.textContent === 'Download').click();
+  const data = JSON.parse(await blobText(pfp, pfp.blobs[0]));
+  assert.deepEqual(data.pages.map((page) => page.title),
+      ['Artist one', 'Topic nine', 'Loose C']);
+  assert.ok(data.pages.every((page) => !('folderId' in page)));
+});
+
+test('Export selected… of empty folders says so', async () => {
+  const pfp = await openList({...SAMPLE, folders: [...SAMPLE.folders,
+    {id: 'f-none', name: 'Empty', sortOrder: 5000}]});
+  clickTick(pfp, '[Empty]');
+  pfp.$('.pfp-export-selected').click();
+  await waitFor(() => toast(pfp) === 'No saved pages in the folders ticked.');
+  assert.equal(dialog(pfp), null);
+});
+
+test('Remove selected with one folder ticked asks as its own Remove does',
+    async () => {
+      const pfp = await openList(SAMPLE);
+      clickTick(pfp, '[Art]');
+      pfp.$('.pfp-remove-selected').click();
+      await waitFor(() => toast(pfp).startsWith('Removed'));
+      assert.deepEqual(pfp.dialogs.map((d) => d.message),
+          ['Remove the folder "Art" and the 2 saved pages in it?']);
+      assert.equal(toast(pfp),
+          'Removed the folder "Art" and 2 saved pages.Undo');
+      await waitFor(() => labels(pfp).length === 4);
+      assert.deepEqual(ticked(pfp), []);
+    });
+
+test('Remove selected with folders and pages removes the folders, the ' +
+    'pages in them and the pages ticked, in one go, and Undo puts all back',
+async () => {
+  const pfp = await openList(SAMPLE);
+  clickTick(pfp, '[Art]');
+  clickTick(pfp, 'Loose B');
+  clickTick(pfp, '[Tag gardening]');
+  pfp.$('.pfp-remove-selected').click();
+  await waitFor(() => toast(pfp).startsWith('Removed'));
+  assert.deepEqual(pfp.dialogs.map((d) => d.message),
+      ['Remove 2 folders and 4 saved pages?']);
+  assert.equal(toast(pfp), 'Removed 2 folders and 4 saved pages.Undo');
+  await waitFor(() => labels(pfp).length === 2);
+  assert.deepEqual(labels(pfp), ['Loose A', 'Loose C']);
+  const records = await storedRecords(pfp);
+  const gone = records.filter((record) => record.deletedAt);
+  assert.equal(gone.length, 4);
+  assert.equal(new Set(gone.map((record) => record.deletedAt)).size, 1,
+      'one removal, at one time');
+  const folders = plain(await pfp.probe('listFolders')(1));
+  assert.deepEqual(folders, []);
+
+  [...pfp.$('#pfp-toast').querySelectorAll('button')]
+      .find((button) => button.textContent === 'Undo').click();
+  await waitFor(() => toast(pfp) === 'Put back 2 folders and 4 saved pages.');
+  await waitFor(() => labels(pfp).length === 5);
+  assert.deepEqual(labels(pfp),
+      ['Loose A', '[Art]', 'Loose B', 'Loose C', '[Tag gardening]']);
+  const back = await storedRecords(pfp);
+  assert.equal(back.find((r) => r.title === 'Artist one').folderId, 'f-art');
+  assert.equal(back.find((r) => r.title === 'Tag wiki').folderId, 'f-tags');
+});
+
+test('a filter that lists a folder and a page in it removes the page once',
+    async () => {
+      const pfp = await openList(SAMPLE, {confirm: 'manual'});
+      type(pfp, pfp.$('.pfp-filter'), 'art');
+      await waitFor(() => labels(pfp).includes('[Art]') &&
+        labels(pfp).includes('Artist one'));
+      clickTick(pfp, '[Art]');
+      clickTick(pfp, 'Artist one');
+      pfp.$('.pfp-remove-selected').click();
+      await waitFor(() => pfp.$('.pfp-confirm'));
+      assert.equal(pfp.$('.pfp-confirm-text').textContent,
+          'Remove the folder "Art" and the 2 saved pages in it?');
+      pfp.$('.pfp-confirm .pfp-dialog-buttons button').click();
+      await waitFor(() => toast(pfp).startsWith('Removed'));
+      assert.equal(toast(pfp),
+          'Removed the folder "Art" and 2 saved pages.Undo');
     });
 
 test('Shift+click ticks or unticks every row from the last one pressed, ' +

@@ -2,6 +2,8 @@
 // N" across list pages and removing the selected rows (task L; Resolved
 // 32, 50, 54).
 import {LOG_PREFIX} from '../../config';
+import type {ActiveFolder} from '../../model/folder';
+import {sortPages} from '../../model/order';
 import type {ActiveRecord} from '../../model/record';
 import {notifyPagesChanged} from '../../registry';
 import {removePages} from '../../storage/pages';
@@ -11,12 +13,16 @@ import {makeIcon, makeSelectBox} from '../../ui/icons';
 import {countOf} from '../../ui/text';
 import {showToast} from '../../ui/toast';
 import {openExportDialog} from '../export';
-import {moveToFolder} from '../folder-actions';
+import {
+  moveToFolder,
+  removeEntriesAsked,
+  removeFolderAsked,
+} from '../folder-actions';
 import {removeSavedPage, showRemoved} from '../remove-page';
 import {createRowMenu} from './row-menu';
 import {createSlide} from './slide';
-import {folderOfPage, pageRows} from './state';
-import type {ListState} from './state';
+import {folderOfPage, isFolderEntry, tableRows} from './state';
+import type {ListEntry, ListState} from './state';
 
 /** The list's selection: its two lines, the row ticks and their sync. */
 export interface Selection {
@@ -30,14 +36,15 @@ export interface Selection {
    * is selected.
    */
   setMatches(countText: string, matchIds: string[], shownIds: string[]): void;
-  /** A row's tick, in its select box. */
-  makeTick(page: ActiveRecord): HTMLElement;
+  /** A row's tick, in its select box: a page's, or a folder's. */
+  makeTick(entry: ListEntry): HTMLElement;
   /** Syncs the ticks, the select-all box and the count line. */
   sync(): void;
   /**
    * @param id A page's id.
    * @return What a drag of its row carries (F-17): the selection, in the
-   *     list's order, when it holds this page and others; else the page.
+   *     list's order, when it holds this page and other pages and no
+   *     folder (a folder goes into no folder); else the page.
    */
   carried(id: string): string[];
   /** Unticks every page. */
@@ -72,7 +79,7 @@ export function createSelection(
   // without the line above the table saying so.
   let allMatching = false;
   let offerAll = false;
-  /** Ids of every row the filter matches. */
+  /** Ids of every row the filter matches, folders' too. */
   let matchIds: string[] = [];
   // Shift+click (F-18, as Gmail): the rows from the last tick pressed to
   // this one take this one's state. Only among the rows on view; a new
@@ -99,8 +106,8 @@ export function createSelection(
     onchange: () => {
       allMatching = false;
       if (selectAll.checked) {
-        for (const row of pageRows(state)) selected.add(row.dataset.id!);
-        offerAll = matchIds.length > pageRows(state).length;
+        for (const row of tableRows(state)) selected.add(row.dataset.id!);
+        offerAll = matchIds.length > tableRows(state).length;
       } else {
         selected.clear();
         offerAll = false;
@@ -126,6 +133,19 @@ export function createSelection(
     makeElement('span', {className: 'pfp-text-narrow', text: narrow}),
   ];
   const moreMenu = createRowMenu();
+  // With a folder ticked the pages cannot go into a folder (F-3); Export
+  // and Remove take the folders' pages, Clear clears (user request,
+  // 2026-12-05).
+  const moveButton = makeElement(
+    'button',
+    {
+      type: 'button',
+      className: 'pfp-move-selected',
+      'aria-label': 'Move to folder…',
+      onclick: moveSelected,
+    },
+    named('Move to folder…', 'Move…'),
+  );
   const clear = () => {
     selected.clear();
     allMatching = false;
@@ -133,16 +153,7 @@ export function createSelection(
     updateSelection();
   };
   const bulkActions = makeElement('span', {className: 'pfp-bulk-actions'}, [
-    makeElement(
-      'button',
-      {
-        type: 'button',
-        className: 'pfp-move-selected',
-        'aria-label': 'Move to folder…',
-        onclick: moveSelected,
-      },
-      named('Move to folder…', 'Move…'),
-    ),
+    moveButton,
     makeElement('button', {
       type: 'button',
       className: 'pfp-export-selected pfp-wide-only',
@@ -171,7 +182,7 @@ export function createSelection(
         type: 'button',
         className: 'pfp-icon-button pfp-bulk-more pfp-phone-only',
         title: 'More actions',
-        'aria-label': 'More actions for the selected pages',
+        'aria-label': 'More actions for the selection',
         'aria-haspopup': 'menu',
         'aria-expanded': 'false',
         onclick: (event: Event) =>
@@ -275,14 +286,17 @@ export function createSelection(
   }
 
   /**
-   * @param page
+   * @param entry
    * @return The row's tick, in its select box.
    */
-  function makeTick(page: ActiveRecord): HTMLElement {
+  function makeTick(entry: ListEntry): HTMLElement {
+    const id = entry.id;
     const tick = makeElement('input', {
       type: 'checkbox',
       className: 'pfp-select',
-      'aria-label': `Select "${page.title}"`,
+      'aria-label': isFolderEntry(entry)
+        ? `Select the folder "${entry.name}"`
+        : `Select "${entry.title}"`,
       // Shift held down on the press would also extend the page's text
       // selection; the click, which ticks, still comes.
       onmousedown: (event: MouseEvent) => {
@@ -293,18 +307,18 @@ export function createSelection(
         shiftHeld = event.shiftKey;
       },
       onchange: () => {
-        const range = shiftHeld ? rangeTo(page.id) : [];
+        const range = shiftHeld ? rangeTo(id) : [];
         shiftHeld = false;
         setTicks(
           new Map(
-            (range.length ? range : [page.id]).map(id => [id, tick.checked]),
+            (range.length ? range : [id]).map(each => [each, tick.checked]),
           ),
-          page.id,
+          id,
         );
       },
     });
     const box = makeSelectBox(tick);
-    slide.attach(box, page.id);
+    slide.attach(box, id);
     return box;
   }
 
@@ -318,7 +332,7 @@ export function createSelection(
       // Out of "every match": back to the ticks on this page, so
       // nothing out of sight stays selected (Resolved 54).
       allMatching = false;
-      const visible = new Set(pageRows(state).map(tr => tr.dataset.id));
+      const visible = new Set(tableRows(state).map(tr => tr.dataset.id));
       for (const id of selected) {
         if (!visible.has(id)) selected.delete(id);
       }
@@ -341,7 +355,7 @@ export function createSelection(
    *     one, both included; none when that row is not on view.
    */
   function rangeTo(id: string): string[] {
-    const ids = pageRows(state).map(row => row.dataset.id!);
+    const ids = tableRows(state).map(row => row.dataset.id!);
     const from = anchorId === null ? -1 : ids.indexOf(anchorId);
     const to = ids.indexOf(id);
     if (from < 0 || to < 0) return [];
@@ -353,7 +367,7 @@ export function createSelection(
    * `selected`.
    */
   function updateSelection() {
-    const rows = pageRows(state);
+    const rows = tableRows(state);
     let onPage = 0;
     for (const row of rows) {
       const ticked = selected.has(row.dataset.id!);
@@ -362,12 +376,21 @@ export function createSelection(
       row.querySelector<HTMLInputElement>('.pfp-select')!.checked = ticked;
     }
     const count = selected.size;
+    const {folders, pages} = split(selected);
+    moveButton.disabled = folders.length > 0;
+    moveButton.title = folders.length
+      ? 'A folder cannot go into a folder: tick pages only'
+      : '';
     selectAll.disabled = rows.length === 0;
     selectAll.checked = onPage > 0 && onPage === rows.length;
     selectAll.indeterminate = onPage > 0 && onPage < rows.length;
     countWide.textContent = !count
       ? countText
-      : `${allMatching ? 'All ' : ''}${countOf(count, 'saved page')} selected`;
+      : `${allMatching ? 'All ' : ''}${entriesText(
+          folders.length,
+          pages.length,
+          'saved page',
+        )} selected`;
     countNarrow.textContent = !count
       ? countText
       : `${count.toLocaleString('en')} / ` +
@@ -379,6 +402,7 @@ export function createSelection(
     state.content.classList.toggle('pfp-selecting', count > 0);
     // The line that offers, then confirms, every match (Resolved 54).
     const what = state.query.trim() ? 'matching saved page' : 'saved page';
+    const matched = split(matchIds);
     const offering =
       !allMatching &&
       offerAll &&
@@ -390,13 +414,17 @@ export function createSelection(
     if (allMatching) {
       // prettier-ignore
       bannerText.textContent =
-          `All ${countOf(count, what)} are selected, on every list page.`;
+          `All ${entriesText(folders.length, pages.length, what)} are ` +
+          'selected, on every list page.';
     } else if (offering) {
       bannerText.textContent =
         `All ${rows.length} on this list page are ` + 'selected.';
       // prettier-ignore
-      selectEveryMatch.textContent =
-          `Select all ${countOf(matchIds.length, what)}`;
+      selectEveryMatch.textContent = `Select all ${entriesText(
+          matched.folders.length,
+          matched.pages.length,
+          what,
+        )}`;
     }
   }
 
@@ -406,15 +434,62 @@ export function createSelection(
     offerAll = false;
   }
 
-  /** @return The selected pages' ids, in the list's order as shown. */
+  /** @return The selected entries' ids, in the list's order as shown. */
   function selectedInOrder(): string[] {
     return matchIds.filter(id => selected.has(id));
+  }
+
+  /**
+   * @param ids
+   * @return The live folders among them and the other ids, in their order.
+   */
+  function split(ids: Iterable<string>): {
+    folders: ActiveFolder[];
+    pages: string[];
+  } {
+    const byId = new Map(state.liveFolders.map(folder => [folder.id, folder]));
+    const folders: ActiveFolder[] = [];
+    const pages: string[] = [];
+    for (const id of ids) {
+      const folder = byId.get(id);
+      if (folder) {
+        folders.push(folder);
+      } else {
+        pages.push(id);
+      }
+    }
+    return {folders, pages};
+  }
+
+  /**
+   * @param folders
+   * @param pages
+   * @param noun What the pages are called.
+   * @return "2 folders and 3 saved pages", or either alone.
+   */
+  function entriesText(folders: number, pages: number, noun: string) {
+    if (!folders) return countOf(pages, noun);
+    if (!pages) return countOf(folders, 'folder');
+    return `${countOf(folders, 'folder')} and ${countOf(pages, noun)}`;
+  }
+
+  /**
+   * @param id
+   * @return The pages in a folder, in the order the list shows them
+   *     when it is opened.
+   */
+  function pagesOf(id: string): ActiveRecord[] {
+    return sortPages(
+      state.pages.filter(page => folderOfPage(state, page) === id),
+      state.mode,
+      state.dir,
+    );
   }
 
   /** Move to folder… for the selection (F-15, F-16); clears it once moved. */
   async function moveSelected() {
     const ids = selectedInOrder();
-    if (!ids.length) return;
+    if (!ids.length || split(ids).folders.length) return;
     const pages = state.pages.filter(page => selected.has(page.id));
     const places = new Set(pages.map(page => folderOfPage(state, page)));
     const moved = await moveToFolder({
@@ -431,15 +506,38 @@ export function createSelection(
     if (moved) clearSelection();
   }
 
-  /** Export selected… (F-15): those pages, as Share takes them. */
+  /**
+   * Export selected… (F-15): those pages, as Share takes them; a folder
+   * ticked gives the pages in it, in its own order (user request,
+   * 2026-12-05), never the folder.
+   */
   function exportSelected() {
-    const ids = selectedInOrder();
-    if (ids.length) void openExportDialog(state.user, {only: ids});
+    const ticked = selectedInOrder();
+    if (!ticked.length) return;
+    const folders = new Set(split(ticked).folders.map(folder => folder.id));
+    const ids = new Set<string>();
+    for (const id of ticked) {
+      if (folders.has(id)) {
+        for (const page of pagesOf(id)) ids.add(page.id);
+      } else {
+        ids.add(id);
+      }
+    }
+    if (!ids.size) {
+      showToast('No saved pages in the folders ticked.', {error: true});
+      return;
+    }
+    void openExportDialog(state.user, {only: [...ids]});
   }
 
   async function removeSelected() {
     const ids = [...selected];
     if (!ids.length) return;
+    const {folders, pages} = split(ids);
+    if (folders.length) {
+      await removeWithFolders(folders, pages);
+      return;
+    }
     // One ticked is one removal: its title, "Don't ask again" and the
     // Settings switch, as from its row (user decision, 2026-12-04).
     const only = ids.length === 1 && state.pages.find(p => p.id === ids[0]);
@@ -448,7 +546,7 @@ export function createSelection(
       return;
     }
     // Say how many are out of sight (Resolved 54).
-    const visible = new Set(pageRows(state).map(row => row.dataset.id));
+    const visible = new Set(tableRows(state).map(row => row.dataset.id));
     const elsewhere = ids.filter(id => !visible.has(id)).length;
     const more = !elsewhere
       ? undefined
@@ -479,6 +577,42 @@ export function createSelection(
     notifyPagesChanged();
   }
 
+  /**
+   * Remove selected with a folder ticked: one folder alone asks as its
+   * own Remove does; else one question for all, which always asks.
+   * @param folders
+   * @param pageIds
+   */
+  async function removeWithFolders(folders: ActiveFolder[], pageIds: string[]) {
+    const userId = state.user.id;
+    const inside = new Set(folders.map(folder => folder.id));
+    const held = (page: ActiveRecord) => {
+      const folder = folderOfPage(state, page);
+      return folder !== null && inside.has(folder);
+    };
+    const inFolders = state.pages.filter(held).length;
+    if (folders.length === 1 && !pageIds.length) {
+      if (await removeFolderAsked(userId, folders[0], inFolders)) {
+        clearSelection();
+      }
+      return;
+    }
+    const others = state.pages.filter(
+      page => selected.has(page.id) && !held(page),
+    ).length;
+    const visible = new Set(tableRows(state).map(row => row.dataset.id));
+    const elsewhere = [...selected].filter(id => !visible.has(id)).length;
+    if (
+      await removeEntriesAsked(userId, folders, pageIds, {
+        inFolders,
+        others,
+        elsewhere,
+      })
+    ) {
+      clearSelection();
+    }
+  }
+
   return {
     summary,
     banner: selectBanner,
@@ -488,7 +622,9 @@ export function createSelection(
     closeMenu: () => moreMenu.close(),
     sync: updateSelection,
     carried: id =>
-      selected.has(id) && selected.size > 1 ? selectedInOrder() : [id],
+      selected.has(id) && selected.size > 1 && !split(selected).folders.length
+        ? selectedInOrder()
+        : [id],
     clear: () => {
       clearSelection();
       updateSelection();

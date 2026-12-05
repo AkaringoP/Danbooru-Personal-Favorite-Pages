@@ -20,15 +20,18 @@ import type {UserId} from '../model/user';
 import {notifyPagesChanged} from '../registry';
 import {
   createFolder,
+  type EntriesRemoval,
   type FolderRemoval,
   type MoveTarget,
   movePages,
   type PageMove,
+  removeEntries,
   removeFolder,
   renameFolder,
   restoreFolder,
   undoMove,
 } from '../storage/folders';
+import {restorePages} from '../storage/pages';
 import {noteRecentFolder} from '../storage/settings';
 import {askToConfirm} from '../ui/confirm';
 import {describeError, isMobileLayout, makeElement} from '../ui/dom';
@@ -691,6 +694,150 @@ async function removeAsked(
   }
   notifyPagesChanged();
   return true;
+}
+
+/**
+ * Remove selected with folders among the ticks (user request, 2026-12-05):
+ * always asks, as a folder's Remove does, then removes the folders with
+ * the pages in them and the other pages ticked in one go, with Undo.
+ * @param userId
+ * @param folders The folders ticked.
+ * @param pageIds The pages ticked; one in a folder ticked goes with it.
+ * @param counts How many pages the folders hold, how many others are
+ *     ticked, and how many of those are on other list pages.
+ * @return Whether it was removed.
+ */
+export async function removeEntriesAsked(
+  userId: UserId,
+  folders: readonly ActiveFolder[],
+  pageIds: readonly string[],
+  {
+    inFolders,
+    others,
+    elsewhere,
+  }: {
+    inFolders: number;
+    others: number;
+    elsewhere: number;
+  },
+): Promise<boolean> {
+  const pages = inFolders + others;
+  const what =
+    folders.length === 1
+      ? `the folder "${folders[0].name}"`
+      : countOf(folders.length, 'folder');
+  const details = [
+    inFolders && others
+      ? `${inFolders.toLocaleString('en')} of them ${
+          inFolders === 1 ? 'is' : 'are'
+        } in the ${folders.length === 1 ? 'folder' : 'folders'}.`
+      : '',
+    elsewhere
+      ? `${elsewhere.toLocaleString('en')} of the ticked ${
+          elsewhere === 1 ? 'is' : 'are'
+        } on other list pages.`
+      : '',
+  ].filter(Boolean);
+  const {confirmed} = await askToConfirm({
+    text: !pages
+      ? folders.length === 1
+        ? `Remove the empty folder "${folders[0].name}"?`
+        : `Remove ${countOf(folders.length, 'empty folder')}?`
+      : !others
+        ? `Remove ${what} and the ` +
+          `${countOf(pages, 'saved page')} in ${
+            folders.length === 1 ? 'it' : 'them'
+          }?`
+        : `Remove ${what} and ` + `${countOf(pages, 'saved page')}?`,
+    detail: details.length ? details.join(' ') : undefined,
+    confirm: 'Remove',
+    danger: true,
+  });
+  if (!confirmed) return false;
+  try {
+    const removal = await removeEntries(
+      userId,
+      folders.map(folder => folder.id),
+      pageIds,
+    );
+    const goneFolders = removal.folders.length;
+    const gonePages =
+      removal.pages.pages.length +
+      removal.folders.reduce((sum, each) => sum + each.pages.length, 0);
+    showToast(
+      `Removed ${
+        goneFolders === 1 && removal.folders[0]
+          ? `the folder "${removal.folders[0].folder.name}"`
+          : countOf(goneFolders, 'folder')
+      }${gonePages ? ` and ${countOf(gonePages, 'saved page')}` : ''}.`,
+      goneFolders || gonePages
+        ? {
+            action: {
+              label: 'Undo',
+              run: () => void undoEntriesShown(userId, removal),
+            },
+          }
+        : {},
+    );
+  } catch (err) {
+    console.error(LOG_PREFIX, err);
+    showToast(describeError(err), {error: true});
+    notifyPagesChanged();
+    return false;
+  }
+  notifyPagesChanged();
+  return true;
+}
+
+/**
+ * Undo on the toast of folders removed with other pages: each folder as
+ * a folder's own Undo puts it back, then the other pages.
+ * @param userId
+ * @param removal
+ */
+async function undoEntriesShown(
+  userId: UserId,
+  removal: EntriesRemoval,
+): Promise<void> {
+  let folders = 0;
+  let pages = 0;
+  let allPages = removal.pages.pages.length;
+  try {
+    for (const each of removal.folders) {
+      allPages += each.pages.length;
+      const back = await restoreFolder(userId, each);
+      if (back.folder?.id === each.folder.id) folders++;
+      pages += back.pages;
+    }
+    pages += await restorePages(userId, removal.pages);
+  } catch (err) {
+    console.error(LOG_PREFIX, err);
+    showToast(describeError(err), {error: true});
+    notifyPagesChanged();
+    return;
+  }
+  const allFolders = removal.folders.length;
+  if (!folders && !pages) {
+    showToast('Could not undo: they changed since they were removed.', {
+      error: true,
+    });
+    return;
+  }
+  const part = (back: number, all: number, noun: string) =>
+    back === all
+      ? countOf(all, noun)
+      : `${back.toLocaleString('en')} of ${countOf(all, noun)}`;
+  const named = [
+    allFolders ? part(folders, allFolders, 'folder') : '',
+    allPages ? part(pages, allPages, 'saved page') : '',
+  ].filter(Boolean);
+  const whole = folders === allFolders && pages === allPages;
+  showToast(
+    `Put back ${named.join(' and ')}.` +
+      (whole ? '' : ' The others changed since they were removed.'),
+    {long: !whole},
+  );
+  notifyPagesChanged();
 }
 
 /**

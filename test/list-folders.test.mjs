@@ -106,7 +106,8 @@ test('the top of the list holds the folders and the pages in no folder ' +
   assert.equal(countLine(pfp), '2 folders, 3 saved pages');
   const art = folderRow(pfp, 'Art');
   assert.equal(art.querySelector('.pfp-folder-count').textContent, '2 pages');
-  assert.equal(art.querySelector('.pfp-select'), null, 'no tick');
+  assert.equal(art.querySelector('.pfp-select').getAttribute('aria-label'),
+      'Select the folder "Art"');
   assert.equal(art.querySelector('.pfp-chip').textContent, 'folder');
   assert.equal(new URL(art.querySelector('.pfp-folder-link').href).search,
       '?folder=f-art');
@@ -271,14 +272,15 @@ test('a folder row counts its pages marked NEW and those that need a look; ' +
   assert.equal(pfp.$('.pfp-stale-only').textContent, 'Stale1');
 });
 
-test('selecting all ticks the pages only', async () => {
-  const pfp = await openList(SAMPLE);
-  const all = pfp.$('.pfp-select-all');
-  all.click();
-  assert.equal(countLine(pfp), '3 saved pages selected');
-  assert.equal(pfp.$$('.pfp-row-selected').length, 3);
-  assert.ok(!folderRow(pfp, 'Art').classList.contains('pfp-row-selected'));
-});
+test('selecting all ticks the folders too (user request, 2026-12-05)',
+    async () => {
+      const pfp = await openList(SAMPLE);
+      const all = pfp.$('.pfp-select-all');
+      all.click();
+      assert.equal(countLine(pfp), '2 folders and 3 saved pages selected');
+      assert.equal(pfp.$$('.pfp-row-selected').length, 5);
+      assert.ok(folderRow(pfp, 'Art').classList.contains('pfp-row-selected'));
+    });
 
 test('a folder\'s pin pins it among the top of the list', async () => {
   const pfp = await openList(SAMPLE);

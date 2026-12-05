@@ -446,6 +446,86 @@ export function removeFolder(
   );
 }
 
+/** What removeEntries took away, so Undo can put it back. */
+export interface EntriesRemoval {
+  /** Each folder with its pages, as removeFolder answers. */
+  folders: FolderRemoval[];
+  /** The other pages, as removePages answers. */
+  pages: {pages: PageRecord[]; at: number};
+}
+
+/**
+ * Removes folders with the pages in them and other pages, in one
+ * transaction and at one time (user request, 2026-12-05: folders ticked
+ * on the list page with pages or without). Each folder goes as
+ * removeFolder removes it; a page that is in one of them goes with its
+ * folder, the rest as removePages removes them. A folder or page gone
+ * meanwhile is passed over.
+ * @param userId
+ * @param folderIds
+ * @param pageIds
+ * @return What went, as it was.
+ */
+export function removeEntries(
+  userId: UserId,
+  folderIds: readonly string[],
+  pageIds: readonly string[],
+): Promise<EntriesRemoval> {
+  return withStores(
+    [STORE_PAGES, STORE_PAGE_STATE, STORE_FOLDERS],
+    'readwrite',
+    async (store, state, folders) => {
+      const now = Date.now();
+      const all = await getFoldersForUser(folders, userId);
+      const resolve = folderResolver(byId(all));
+      const gone = new Set(folderIds);
+      const live = all.filter(
+        (folder): folder is ActiveFolder =>
+          gone.has(folder.id) && isActiveFolder(folder),
+      );
+      const active = (await getAllForUser(store, userId)).filter(isActive);
+      const held = new Map<string, PageRecord[]>(
+        live.map(folder => [folder.id, []]),
+      );
+      const loose: PageRecord[] = [];
+      const picked = new Set(pageIds);
+      for (const page of active) {
+        const inside = held.get(resolve(page.folderId) ?? '');
+        if (inside) {
+          inside.push(page);
+        } else if (picked.has(page.id)) {
+          loose.push(page);
+        }
+      }
+      const removals = new Map(
+        live.map(folder => [
+          folder.id,
+          {...folder, name: '', deletedAt: now, updatedAt: now},
+        ]),
+      );
+      await Promise.all(
+        [...removals.values()].map(removal =>
+          requestToPromise(folders.put(removal)),
+        ),
+      );
+      await keepRemovalsInBounds(
+        folders,
+        all.map(each => removals.get(each.id) ?? each),
+      );
+      const pages = [...held.values()].flat();
+      await tombstonePages(store, state, userId, [...pages, ...loose], now);
+      return {
+        folders: live.map(folder => ({
+          folder,
+          pages: held.get(folder.id)!,
+          at: now,
+        })),
+        pages: {pages: loose, at: now},
+      };
+    },
+  );
+}
+
 /**
  * Removes the folders "Follow the synced list" lets go (feature E's stale
  * choice, F.3): those of `ids` still live, unchanged since `before` and

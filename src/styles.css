@@ -3492,34 +3492,11 @@ body {
     border-radius: 22px;
   }
 
-  /* A folder's row has no tick, but its name starts where the pages'
-     titles do (F-16). */
-  .pfp-table .pfp-folder-row .pfp-col-select::before {
-    content: "";
-    display: block;
-    width: 44px;
-  }
-
-  /* A folder's card opens wherever it is tapped but on its buttons: its
-     name's link reaches over the whole card, under them (final review
-     FR9: only the 19px name opened it). The count line keeps clear of
-     the pin's tap box, which reaches up past its line: a tap on
-     "2 pages" pinned the folder. */
-  .pfp-table .pfp-row.pfp-folder-row {
-    position: relative;
-  }
-
-  .pfp-table .pfp-folder-row a.pfp-folder-link::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
-
-  .pfp-table .pfp-folder-row button {
-    position: relative;
-    z-index: 1;
-  }
-
+  /* A folder's card opens from its name only, as a page's from its
+     title, so a tap beside it does nothing (user request, 2026-12-05;
+     final review FR9 had the whole card open it). The count line keeps
+     clear of the pin's tap box, which reaches up past its line: a tap
+     on "2 pages" pinned the folder. */
   .pfp-table .pfp-folder-row .pfp-folder-count {
     margin-bottom: 10px;
   }

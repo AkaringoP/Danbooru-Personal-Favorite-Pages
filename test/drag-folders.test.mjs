@@ -464,7 +464,8 @@ test('an unticked page\'s ≡ carries that page alone', async () => {
   assert.equal(pfp.$$('.pfp-row-selected').length, 2, 'the ticks stay');
 });
 
-test('"Select all N" carries every match, on any list page', async () => {
+test('"Select all N" takes the folders too, so a drag carries the page ' +
+    'lifted only (user request, 2026-12-05)', async () => {
   const pages = Array.from({length: 23}, (unused, i) => ({
     url: `/posts?tags=t${i}`, title: `Page ${String(i).padStart(2, '0')}`,
     sortOrder: (i + 2) * 1000,
@@ -472,13 +473,32 @@ test('"Select all N" carries every match, on any list page', async () => {
   const pfp = await openList({folders: [{id: 'f-art', name: 'Art',
     sortOrder: 1000}], pages});
   pfp.$('.pfp-select-all').click();
+  assert.equal(pfp.$('.pfp-count-wide').textContent,
+      '1 folder and 19 saved pages selected');
   pfp.$('.pfp-select-banner .pfp-link-button').click();
+  assert.equal(pfp.$('.pfp-count-wide').textContent,
+      'All 1 folder and 23 saved pages selected');
   lift(pfp, 'Page 03', yOf(pfp, '[Art]'));
-  assert.equal(pill(pfp).querySelector('.pfp-pill-count').textContent, '23');
+  assert.equal(pill(pfp).querySelector('.pfp-pill-count'), null);
   drop(pfp, 400, yOf(pfp, '[Art]'));
-  await waitFor(() => toast(pfp) === 'Moved 23 saved pages to "Art".Undo');
+  await waitFor(() => toast(pfp) === 'Moved to "Art".Undo');
   const records = await storedRecords(pfp);
-  assert.ok(records.every((record) => record.folderId === 'f-art'));
+  assert.deepEqual(records.filter((record) => record.folderId === 'f-art')
+      .map((record) => record.title), ['Page 03']);
+});
+
+test('with a folder ticked among pages, a drag carries the page lifted ' +
+    'only', async () => {
+  const pfp = await openList(SAMPLE);
+  for (const label of ['Loose A', 'Loose B', '[Tag gardening]']) {
+    rowOf(pfp, label).querySelector('.pfp-select').click();
+  }
+  lift(pfp, 'Loose B', yOf(pfp, '[Art]'));
+  assert.equal(pill(pfp).querySelector('.pfp-pill-count'), null);
+  drop(pfp, 400, yOf(pfp, '[Art]'));
+  await waitFor(() => toast(pfp) === 'Moved to "Art".Undo');
+  assert.equal(await folderOfTitle(pfp, 'Loose B'), 'f-art');
+  assert.equal(await folderOfTitle(pfp, 'Loose A'), null);
 });
 
 test('a drop that fails brings the rows back', async () => {

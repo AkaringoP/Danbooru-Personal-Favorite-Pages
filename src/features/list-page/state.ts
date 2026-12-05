@@ -136,19 +136,11 @@ export function canMoveRows(state: ListState): boolean {
 
 /**
  * @param state
- * @return The rows of the table on view, folders' too.
+ * @return The rows of the table on view, folders' too: each has a tick
+ *     (a folder's since 2026-12-05, user request).
  */
 export function tableRows(state: ListState): HTMLElement[] {
   return [...state.content.querySelectorAll<HTMLElement>('tbody > tr.pfp-row')];
-}
-
-/**
- * @param state
- * @return The pages' rows on view: the ones a tick selects (a folder row
- *     has none, F-16).
- */
-export function pageRows(state: ListState): HTMLElement[] {
-  return tableRows(state).filter(row => !row.classList.contains(FOLDER_ROW));
 }
 
 /** The class a folder's row carries. */
