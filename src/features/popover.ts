@@ -12,8 +12,21 @@ import {
   SWIPE_START_PX,
 } from '../config';
 import type {SortMode} from '../config';
+import {
+  type ActiveFolder,
+  byId,
+  type FolderRecord,
+  isActiveFolder,
+  resolveFolder,
+} from '../model/folder';
 import {openableUrl} from '../model/latest';
-import {filterPages, sortPages} from '../model/order';
+import {
+  customOrder,
+  filterPages,
+  listOrder,
+  sortFolders,
+  sortPages,
+} from '../model/order';
 import {showsNew, type PageState} from '../model/page-state';
 import {isPinned} from '../model/record';
 import type {ActiveRecord} from '../model/record';
@@ -23,6 +36,7 @@ import {getCurrentUser} from '../model/user';
 import type {User} from '../model/user';
 import {watchedNoun} from '../model/watch';
 import {app, overlays, stateRefreshers, syncArrivals} from '../registry';
+import {listAllFolders} from '../storage/folders';
 import {listPageStates} from '../storage/page-state';
 import {findSavedPage, listPages} from '../storage/pages';
 import {
@@ -41,7 +55,9 @@ import {
 } from '../ui/dom';
 import {makeIcon} from '../ui/icons';
 import {makeNewChip, makeStatusChips} from '../ui/status';
+import {countOf} from '../ui/text';
 import {openHelpDialog} from './help';
+import {folderHref} from './list-page/address';
 import {defaultOrder, emptyListMessage, rememberOrder} from './order';
 import {checkPageStates} from './page-status';
 import {checkWatches} from './watch-check';
@@ -53,8 +69,9 @@ import {
   newItemsHref,
 } from './watch-view';
 
-/** One option of the panel. */
-interface Entry {
+/** A saved page among the panel's options. */
+interface PageEntry {
+  kind: 'page';
   page: ActiveRecord;
   /** Where it goes. */
   href: string;
@@ -62,7 +79,47 @@ interface Entry {
   fresh: boolean;
   /** Opens only the page's new items, which reads them. */
   marks: boolean;
+  /**
+   * The folder it is in, named on its address line: at the top, where
+   * the pages of every folder can show together (F.6). Null for none,
+   * and inside a folder, which the path above the list names.
+   */
+  folder: ActiveFolder | null;
 }
+
+/** A folder at the top of the list: entered, not opened (F.6). */
+interface FolderEntry {
+  kind: 'folder';
+  folder: ActiveFolder;
+  /** Its list page, for a new tab or the browser's own link handling. */
+  href: string;
+  /** Its pages in the order picked. */
+  pages: ActiveRecord[];
+}
+
+/** One option of the panel. */
+type Entry = PageEntry | FolderEntry;
+
+/** At the top of the list: a page or a folder. */
+type TopEntry = ActiveRecord | ActiveFolder;
+
+/** @return Whether the entry is a folder. */
+function isFolder(entry: TopEntry): entry is ActiveFolder {
+  return !('url' in entry);
+}
+
+/** @return What tells an option from the others, for keeping the pick. */
+function entryKey(entry: Entry): string {
+  return entry.kind === 'folder'
+    ? `folder:${entry.folder.id}`
+    : `${entry.fresh ? 'new' : 'page'}:${entry.page.id}`;
+}
+
+/** The filter's hint at the top of the list. */
+const FILTER_PLACEHOLDER = 'Filter by title, memo or URL';
+
+/** How many titles a folder's option shows under its name; CSS cuts it. */
+const FOLDER_PREVIEW_TITLES = 8;
 
 /** For pagehide and bfcache restores: never touches the history. */
 export function closePopover(): void {
@@ -96,8 +153,23 @@ function renderPopover(
 ): void {
   ensureStyles();
   const returnFocus = document.activeElement;
-  /** In the default order; null until loaded. */
+  /** As stored; null until loaded. */
   let pages: ActiveRecord[] | null = null;
+  /** Every folder of the account, removed ones included, by id (F). */
+  let folders = new Map<string, FolderRecord>();
+  /** The live folders, by id. */
+  let liveFolders = new Map<string, ActiveFolder>();
+  /** The live folder each page is in, by page id; null for none. */
+  let pageFolders = new Map<string, string | null>();
+  /** The pages of each live folder, and with null those in none. */
+  let groups = new Map<string | null, ActiveRecord[]>();
+  /** The folder on view; null for the top of the list (F.6). */
+  let folderId: string | null = null;
+  // The arrangements in the order picked, until the list or the order
+  // changes: a filter applies on every key.
+  let parts = new Map<string | null, ActiveRecord[]>();
+  let topLevel: TopEntry[] | null = null;
+  let everything: ActiveRecord[] | null = null;
   /** The pages' stored states, by id (features B and C). */
   let states = new Map<string, PageState>();
   /** Cached artist names, for the new posts of watched artist pages. */
@@ -115,7 +187,7 @@ function renderPopover(
   const filterInput = makeElement('input', {
     type: 'search',
     className: 'pfp-popover-filter',
-    placeholder: 'Filter by title, memo or URL',
+    placeholder: FILTER_PLACEHOLDER,
     autocomplete: 'off',
     spellcheck: 'false',
     role: 'combobox',
@@ -172,6 +244,35 @@ function renderPopover(
     // straight back.
     onfocusin: () => filterInput.focus(),
   });
+  // Inside a folder: back to the top, and where it is (F.6; mock-up 13,
+  // user decision "A로", 2026-12-05).
+  const pathName = makeElement('span', {className: 'pfp-popover-folder-name'});
+  const pathCount = makeElement('span', {
+    className: 'pfp-popover-folder-count',
+  });
+  const pathBar = makeElement('div', {className: 'pfp-popover-path'}, [
+    makeElement(
+      'button',
+      {
+        type: 'button',
+        className: 'pfp-popover-back',
+        'aria-label': 'Back to All',
+        onclick: () => leaveFolder(),
+      },
+      [makeIcon('prev'), makeElement('span', {text: 'All'})],
+    ),
+    makeElement('span', {
+      className: 'pfp-popover-path-separator',
+      'aria-hidden': 'true',
+      text: '›',
+    }),
+    makeElement('span', {className: 'pfp-popover-folder'}, [
+      makeIcon('folder-open'),
+      pathName,
+    ]),
+    pathCount,
+  ]);
+  pathBar.hidden = true;
   const message = makeElement('p', {className: 'pfp-popover-message'});
   // Sync's token runs out within the week (feature E, E.6).
   const expiry = tokenExpiryText(user.id);
@@ -185,6 +286,11 @@ function renderPopover(
       ...keys.map(key => makeElement('kbd', {text: key})),
       ` ${label}`,
     ]);
+  // Shown once the list is read, where they apply (showPlace).
+  const intoHint = keyHint(['→'], 'into folder');
+  const backHint = keyHint(['←'], 'back');
+  intoHint.hidden = true;
+  backHint.hidden = true;
   const panel = makeElement(
     'div',
     {
@@ -234,11 +340,14 @@ function renderPopover(
         ]),
         dirButton,
       ]),
+      pathBar,
       list,
       message,
       makeElement('div', {className: 'pfp-popover-footer'}, [
         makeElement('span', {className: 'pfp-popover-keys'}, [
           keyHint(['↑', '↓'], 'select'),
+          intoHint,
+          backHint,
           keyHint(['Enter'], 'open'),
           keyHint(['Shift', 'Enter'], 'new tab'),
           keyHint(['Esc'], 'close'),
@@ -294,8 +403,9 @@ function renderPopover(
         showOrder();
       }
       const here = sanitizeUrl(location.href);
-      const [saved, stored, names, current] = await Promise.all([
+      const [saved, allFolders, stored, names, current] = await Promise.all([
         listPages(user.id),
+        listAllFolders(user.id),
         // The panel is still worth showing without them.
         listPageStates(user.id).catch(err => {
           console.warn(LOG_PREFIX, 'page states unavailable', err);
@@ -309,10 +419,38 @@ function renderPopover(
             })
           : null,
       ]);
-      pages = sortPages(saved, mode, dir);
+      pages = saved;
+      folders = byId(allFolders);
+      liveFolders = byId(allFolders.filter(isActiveFolder));
+      pageFolders = new Map();
+      groups = new Map([[null, []]]);
+      for (const folder of liveFolders.keys()) groups.set(folder, []);
+      for (const page of saved) {
+        const at = resolveFolder(folders, page.folderId);
+        pageFolders.set(page.id, at);
+        groups.get(at)!.push(page);
+      }
+      forgetOrder();
       currentId = current ? current.id : null;
       states = stored;
       artistNames = names;
+      if (!again) {
+        // Opened on a page in a folder, with nothing typed yet: in that
+        // folder, at that page (F.6). No history entry: Back closes the
+        // drawer, as it was opened (only a folder entered adds one).
+        const at = current ? (pageFolders.get(current.id) ?? null) : null;
+        if (at !== null && filterInput.value.trim() === '') placeFolder(at);
+      } else if (folderId !== null && !liveFolders.has(folderId)) {
+        // Removed meanwhile, here or by a sync: the folder it was merged
+        // into, or the top. A folder entry left behind would make the
+        // next Back do nothing: Back takes it away and shows the top.
+        const live = resolveFolder(folders, folderId);
+        if (live === null && folderEntry) {
+          history.back();
+        } else {
+          placeFolder(live);
+        }
+      }
       // Once the list shows, with what it read: started together, the
       // two reads of 10,000 pages took 650 ms (final review R40). The
       // pages never checked here, such as those a sync brought in, as
@@ -330,12 +468,136 @@ function renderPopover(
       setMessage(describeError(err));
       return;
     }
-    render(again);
+    render({keep: again});
   }
 
   /** Whether a page shows NEW (showsNew). */
   function hasNews(page: ActiveRecord): boolean {
     return showsNew(page, states.get(page.id));
+  }
+
+  /** The list or the order changed: arrange the parts again. */
+  function forgetOrder() {
+    parts = new Map();
+    topLevel = null;
+    everything = null;
+  }
+
+  /**
+   * @param at A live folder's id; null for the pages in none.
+   * @return Its pages in the order picked.
+   */
+  function partOf(at: string | null): ActiveRecord[] {
+    let part = parts.get(at);
+    if (!part) {
+      part = sortPages(groups.get(at) ?? [], mode, dir);
+      parts.set(at, part);
+    }
+    return part;
+  }
+
+  /**
+   * The top of the list as the list page arranges it (F-5): the folders
+   * and the pages in none, one custom order, or in any other order the
+   * folders first, as a file manager lists them.
+   */
+  function topOfList(): TopEntry[] {
+    topLevel ??=
+      mode === 'custom'
+        ? customOrder<TopEntry>([
+            ...(groups.get(null) ?? []),
+            ...liveFolders.values(),
+          ])
+        : [
+            ...sortFolders([...liveFolders.values()], mode, dir),
+            ...partOf(null),
+          ];
+    return topLevel;
+  }
+
+  /**
+   * Every page, in every folder: what a filter at the top looks through,
+   * the custom order with each folder's pages at its place.
+   */
+  function allPages(): ActiveRecord[] {
+    everything ??=
+      mode === 'custom'
+        ? listOrder(pages ?? [], folders)
+        : sortPages(pages ?? [], mode, dir);
+    return everything;
+  }
+
+  /**
+   * Shows a folder's pages, or the top of the list (F.6), where the
+   * folder left takes the pick. The filter's text stays: a folder is
+   * entered only with none typed, and leaving one with some looks for it
+   * in every folder.
+   * @param id A live folder's id; null for the top.
+   */
+  function showFolder(id: string | null) {
+    const left = folderId;
+    placeFolder(id);
+    render({pick: left ?? undefined});
+  }
+
+  /**
+   * Puts the panel in a folder, or at the top, but draws nothing: render
+   * names where it is.
+   * @param id A live folder's id; null for the top.
+   */
+  function placeFolder(id: string | null) {
+    folderId = id;
+    // The focus stays in the panel when the path it was on goes.
+    if (id === null && pathBar.contains(document.activeElement)) {
+      (focusFilter ? filterInput : panel).focus({preventScroll: true});
+    }
+    list.scrollTop = 0;
+  }
+
+  /**
+   * Names where the panel is: the path, the filter's hint and the
+   * names a screen reader reads. Every render, so a folder renamed
+   * meanwhile (another tab, a sync) shows its new name.
+   * @param folder The folder on view.
+   * @param count How many pages it holds.
+   */
+  function showPlace(folder: ActiveFolder | undefined, count: number) {
+    filterInput.placeholder = folder
+      ? `Filter ${folder.name}`
+      : FILTER_PLACEHOLDER;
+    filterInput.setAttribute(
+      'aria-label',
+      folder ? `Filter the folder ${folder.name}` : 'Filter favorite pages',
+    );
+    list.setAttribute(
+      'aria-label',
+      folder ? `Pages in the folder ${folder.name}` : 'Favorite pages',
+    );
+    pathBar.hidden = !folder;
+    pathName.textContent = folder ? folder.name : '';
+    pathCount.textContent = folder ? countOf(count, 'page') : '';
+    intoHint.hidden = folder !== undefined || !liveFolders.size;
+    backHint.hidden = !folder;
+  }
+
+  /** Into a folder: on a phone Back comes out of it again (F.6). */
+  function enterFolder(id: string) {
+    if (historyEntry && !folderEntry) {
+      history.pushState(history.state, '');
+      folderEntry = true;
+    }
+    showFolder(id);
+  }
+
+  /** Out to the top, by ←, the path's All, or Back on a phone. */
+  function leaveFolder() {
+    if (folderId === null) return;
+    // The folder's history entry goes, and its popstate shows the top.
+    if (folderEntry) {
+      history.back();
+    } else {
+      showFolder(null);
+    }
   }
 
   function showOrder() {
@@ -355,48 +617,43 @@ function renderPopover(
     rememberOrder(mode, dir);
     (focusFilter ? filterInput : panel).focus({preventScroll: true});
     if (pages === null) return;
-    pages = sortPages(pages, mode, dir);
+    forgetOrder();
     render();
   }
 
   /**
-   * @param keep Whether the pick stays where it is, when it is still
-   *     listed.
+   * @param options `keep`: the pick stays where it is, when it is still
+   *     listed; `pick`: the folder to pick at the top (the one left).
    */
-  function render(keep = false) {
+  function render({keep = false, pick}: {keep?: boolean; pick?: string} = {}) {
     if (pages === null) return;
     const kept = keep ? shown[selected] : undefined;
     const typed = filterInput.value.trim() !== '';
-    const matches = filterPages(pages, filterInput.value);
+    const folder = folderId === null ? undefined : liveFolders.get(folderId);
+    // Inside a folder its pages; at the top a filter looks in every
+    // folder, as the list page's does (F-5).
+    const scope = folder ? partOf(folder.id) : typed ? allPages() : null;
+    const matches: TopEntry[] = scope
+      ? filterPages(scope, filterInput.value)
+      : topOfList();
     // Feature C: while nothing is typed, the pages that show NEW come
     // first again: watched pages open only their new items, unread forum
     // topics open as saved (opening them reads them). Settings can leave
     // them in their place, with the label only (user request,
-    // 2026-12-04).
-    const fresh: Entry[] =
+    // 2026-12-04). At the top, those of every folder, each named (F.6).
+    const fresh: PageEntry[] =
       typed || !app.settings.newFirst
         ? []
-        : pages.filter(hasNews).map(page => {
-            const href = newItemsHref(
-              page.url,
-              states.get(page.id)?.watch,
-              artistNames,
-            );
-            return {
-              page,
-              href: href ?? openableUrl(page.url),
-              fresh: true,
-              marks: href !== null,
-            };
-          });
+        : (folder ? partOf(folder.id) : allPages())
+            .filter(hasNews)
+            .map(page => pageEntry(page, true));
     shown = [
       ...fresh,
-      ...matches.slice(0, POPOVER_LIMIT).map(page => ({
-        page,
-        href: openableUrl(page.url),
-        fresh: false,
-        marks: false,
-      })),
+      ...matches
+        .slice(0, POPOVER_LIMIT)
+        .map(entry =>
+          isFolder(entry) ? makeFolderEntry(entry) : pageEntry(entry, false),
+        ),
     ];
     options = shown.map(makeOption);
     list.replaceChildren(
@@ -425,14 +682,23 @@ function renderPopover(
     // The pin column takes room only while something is pinned.
     list.classList.toggle(
       'pfp-has-pinned',
-      shown.some(entry => isPinned(entry.page)),
+      shown.some(entry =>
+        isPinned(entry.kind === 'folder' ? entry.folder : entry.page),
+      ),
     );
     manage.textContent = `Manage (${pages.length.toLocaleString('en')}) →`;
+    showPlace(folder, folder ? partOf(folder.id).length : 0);
     const hidden = matches.length - (shown.length - fresh.length);
-    if (!pages.length) {
+    if (!pages.length && !liveFolders.size) {
       setMessage(emptyListMessage());
     } else if (!matches.length) {
-      setMessage('No pages match the filter.');
+      setMessage(
+        !typed
+          ? 'No pages in this folder yet.'
+          : folder
+            ? 'No pages in this folder match the filter.'
+            : 'No pages match the filter.',
+      );
     } else {
       setMessage(
         hidden
@@ -441,31 +707,76 @@ function renderPopover(
       );
     }
     const still = kept
-      ? shown.findIndex(
-          entry => entry.page.id === kept.page.id && entry.fresh === kept.fresh,
-        )
+      ? shown.findIndex(entry => entryKey(entry) === entryKey(kept))
       : -1;
     if (still >= 0) {
       select(still, false);
       return;
     }
+    const left =
+      pick === undefined
+        ? -1
+        : shown.findIndex(
+            entry => entry.kind === 'folder' && entry.folder.id === pick,
+          );
+    if (left >= 0) {
+      select(left);
+      return;
+    }
     // The page being viewed while nothing is typed (user request,
-    // 2026-12-03), else the first option.
+    // 2026-12-03), or at the top the folder it is in; else the first
+    // option.
+    const at = currentId === null ? null : (pageFolders.get(currentId) ?? null);
     const here = typed
       ? -1
-      : shown.findIndex(entry => !entry.fresh && entry.page.id === currentId);
+      : shown.findIndex(entry =>
+          entry.kind === 'page'
+            ? !entry.fresh && entry.page.id === currentId
+            : entry.folder.id === at,
+        );
     select(here >= 0 ? here : shown.length ? 0 : -1);
   }
 
   /**
+   * @param page
+   * @param fresh In the "New" group.
+   */
+  function pageEntry(page: ActiveRecord, fresh: boolean): PageEntry {
+    const href = fresh
+      ? newItemsHref(page.url, states.get(page.id)?.watch, artistNames)
+      : null;
+    const at = folderId === null ? (pageFolders.get(page.id) ?? null) : null;
+    return {
+      kind: 'page',
+      page,
+      href: href ?? openableUrl(page.url),
+      fresh,
+      marks: href !== null,
+      folder: at === null ? null : (liveFolders.get(at) ?? null),
+    };
+  }
+
+  function makeFolderEntry(folder: ActiveFolder): FolderEntry {
+    return {
+      kind: 'folder',
+      folder,
+      href: folderHref(folder.id),
+      pages: partOf(folder.id),
+    };
+  }
+
+  /**
    * Options are links, so the browser's own middle-click, Ctrl+click and
-   * link preview work on them; the focus stays in the filter.
+   * link preview work on them; the focus stays in the filter. A folder's
+   * goes to its list page.
    * @param entry
    * @param index
    */
   function makeOption(entry: Entry, index: number): HTMLElement {
+    if (entry.kind === 'folder') return makeFolderOption(entry, index);
     const {page} = entry;
     const status = describeStatus(states.get(page.id));
+    const here = !entry.fresh && page.id === currentId;
     return makeElement(
       'a',
       {
@@ -481,7 +792,7 @@ function renderPopover(
         href: entry.href,
         tabindex: -1,
         'aria-selected': 'false',
-        'aria-current': !entry.fresh && page.id === currentId ? 'page' : null,
+        'aria-current': here ? 'page' : null,
       },
       [
         makeElement('span', {className: 'pfp-option-head'}, [
@@ -489,37 +800,39 @@ function renderPopover(
             className: 'pfp-option-title',
             text: page.title,
           }),
+          // Where the panel opened in its folder, it says which it is
+          // (F.6; mock-up 13).
+          here
+            ? makeElement('span', {
+                className: 'pfp-option-here',
+                text: 'This page',
+              })
+            : null,
           makeElement('span', {
             className: 'pfp-chip',
             text: classify(page.url),
           }),
-          // A pin for a pinned page, a blank of the same width otherwise,
-          // so the chips stay in a column (Resolved 52). Last in the line,
-          // so the pins line up whatever the chip's length. Pinning itself
-          // is on the list page.
-          isPinned(page)
-            ? makeElement(
-                'span',
-                {
-                  className: 'pfp-option-pin',
-                  role: 'img',
-                  'aria-label': 'Pinned',
-                  title: 'Pinned',
-                },
-                [makeIcon('pin')],
-              )
-            : makeElement('span', {
-                className: 'pfp-option-pin pfp-option-pin-off',
-              }),
+          pinSlot(isPinned(page)),
         ]),
         // The chips lead the address line, so the title keeps its room.
-        // A "New" option shows the address of its new items.
+        // A "New" option shows the address of its new items; at the top
+        // the page's folder comes before it, as on the list page (F.6).
         makeElement('span', {className: 'pfp-option-url'}, [
           makeStatusChips(
             status,
             undefined,
             hasNews(page) ? [makeNewChip(watchedNoun(page.url))] : [],
           ),
+          entry.folder
+            ? makeElement(
+                'span',
+                {
+                  className: 'pfp-option-in',
+                  title: `In the folder ${entry.folder.name}`,
+                },
+                [makeIcon('folder'), entry.folder.name],
+              )
+            : null,
           toSitePath(entry.marks ? entry.href : page.url),
         ]),
         // One line, cut short; the tooltip shows it whole, as the list
@@ -533,6 +846,102 @@ function renderPopover(
           : null,
       ],
     );
+  }
+
+  /**
+   * A folder at the top: its name, how many pages it holds and how many
+   * of them show NEW or need a look, and under them the first titles in
+   * it (F.6; mock-up 13). Enter, → or a click goes into it.
+   * @param entry
+   * @param index
+   */
+  function makeFolderOption(entry: FolderEntry, index: number): HTMLElement {
+    const {folder, pages: inside} = entry;
+    const fresh = inside.filter(hasNews).length;
+    const stale = inside.filter(
+      page => describeStatus(states.get(page.id)).stale,
+    ).length;
+    return makeElement(
+      'a',
+      {
+        id: `${POPOVER_LIST_ID}-${index}`,
+        className: 'pfp-option pfp-option-folder',
+        role: 'option',
+        href: entry.href,
+        tabindex: -1,
+        'aria-selected': 'false',
+        // The name first, as it shows (WCAG's label in name).
+        'aria-label': [
+          folder.name,
+          'folder',
+          countOf(inside.length, 'page'),
+          fresh ? `${fresh.toLocaleString('en')} NEW` : '',
+          stale ? `${stale.toLocaleString('en')} stale` : '',
+        ]
+          .filter(Boolean)
+          .join(', '),
+      },
+      [
+        makeElement('span', {className: 'pfp-option-head'}, [
+          makeIcon('folder'),
+          makeElement('span', {
+            className: 'pfp-option-title',
+            text: folder.name,
+          }),
+          makeElement('span', {
+            className: 'pfp-option-count',
+            text: countOf(inside.length, 'page'),
+          }),
+          fresh
+            ? makeElement('span', {
+                className: 'pfp-status pfp-status-new',
+                text: `${fresh.toLocaleString('en')} NEW`,
+              })
+            : null,
+          stale
+            ? makeElement('span', {
+                className: 'pfp-status pfp-folder-stale',
+                text: `${stale.toLocaleString('en')} stale`,
+              })
+            : null,
+          makeIcon('next'),
+          pinSlot(isPinned(folder)),
+        ]),
+        inside.length
+          ? makeElement('span', {
+              className: 'pfp-option-url pfp-option-preview',
+              text: inside
+                .slice(0, FOLDER_PREVIEW_TITLES)
+                .map(page => page.title)
+                .join(', '),
+            })
+          : null,
+      ],
+    );
+  }
+
+  /**
+   * A pin for a pinned entry, a blank of the same width otherwise, so the
+   * chips stay in a column (Resolved 52). Last in the line, so the pins
+   * line up whatever the chip's length. Pinning itself is on the list
+   * page.
+   * @param pinned
+   */
+  function pinSlot(pinned: boolean): HTMLElement {
+    return pinned
+      ? makeElement(
+          'span',
+          {
+            className: 'pfp-option-pin',
+            role: 'img',
+            'aria-label': 'Pinned',
+            title: 'Pinned',
+          },
+          [makeIcon('pin')],
+        )
+      : makeElement('span', {
+          className: 'pfp-option-pin pfp-option-pin-off',
+        });
   }
 
   /**
@@ -585,6 +994,16 @@ function renderPopover(
     const entry = shown[index];
     if (!entry) return;
     const url = entry.href;
+    if (entry.kind === 'folder') {
+      if (!newTab) {
+        enterFolder(entry.folder.id);
+        return;
+      }
+      // Its list page, as a page's option opens.
+      close();
+      setTimeout(() => window.open(url, '_blank', 'noopener'));
+      return;
+    }
     if (newTab) {
       close();
       if (entry.marks) void markNewItemsSeen(user, entry.page);
@@ -609,19 +1028,41 @@ function renderPopover(
   // Opening the drawer adds a history entry for the same address, so
   // Android's Back closes the drawer instead of leaving the page. Closing
   // it any other way takes that entry away again, and a link followed from
-  // the drawer takes its place, so Back never has a dead press.
+  // the drawer takes its place, so Back never has a dead press. Entering
+  // a folder adds one more, so Back comes out of the folder first (F.6,
+  // user decision 2026-12-05); leaving it by All or ← takes it away.
 
-  /** Whether the drawer's history entry is the current one. */
+  /** Whether the drawer's history entry is the current one, or below. */
   let historyEntry = false;
+  /** Whether the entry of a folder entered is the current one. */
+  let folderEntry = false;
+  /** Where to go once Back has taken the folder's entry away. */
+  let leaving: string | null = null;
 
   function onPopState() {
-    if (!historyEntry) return;
-    historyEntry = false;
-    close();
+    if (leaving !== null) {
+      const url = leaving;
+      leaving = null;
+      folderEntry = false;
+      historyEntry = false;
+      location.replace(url);
+    } else if (folderEntry) {
+      folderEntry = false;
+      showFolder(null);
+    } else if (historyEntry) {
+      historyEntry = false;
+      close();
+    }
   }
 
   function navigate(url: string) {
-    if (historyEntry) {
+    if (folderEntry) {
+      // Back to the drawer's own entry first, which the address then
+      // takes the place of: a folder's entry left under it would be a
+      // dead press of Back.
+      if (leaving === null) history.back();
+      leaving = url;
+    } else if (historyEntry) {
       historyEntry = false;
       location.replace(url);
     } else {
@@ -669,13 +1110,24 @@ function renderPopover(
     if (!option) return;
     const index = options.indexOf(option);
     select(index, false);
+    const entry = shown[index];
+    if (!entry || event.defaultPrevented) return;
+    if (entry.kind === 'folder') {
+      // Into it; a click that opens a tab is the browser's, to its list
+      // page.
+      if (isPlainClick(event)) {
+        event.preventDefault();
+        enterFolder(entry.folder.id);
+      }
+      return;
+    }
     // A "New" option reads the page's new items as it opens them.
-    if (!shown[index]?.marks || event.defaultPrevented) return;
+    if (!entry.marks) return;
     if (isPlainClick(event)) {
       event.preventDefault();
       go(index, false);
     } else if (event.button === 0) {
-      void markNewItemsSeen(user, shown[index].page);
+      void markNewItemsSeen(user, entry.page);
     }
   }
 
@@ -686,7 +1138,7 @@ function renderPopover(
         ? event.target.closest<HTMLElement>('.pfp-option')
         : null;
     const entry = option ? shown[options.indexOf(option)] : undefined;
-    if (entry?.marks && event.button === 1) {
+    if (entry?.kind === 'page' && entry.marks && event.button === 1) {
       void markNewItemsSeen(user, entry.page);
     }
   }
@@ -717,6 +1169,27 @@ function renderPopover(
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       moveSelection(event.key === 'ArrowDown' ? 1 : -1);
+    } else if (
+      (event.key === 'ArrowRight' || event.key === 'ArrowLeft') &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      // Into the folder picked, or out of the one on view while nothing
+      // is typed; else the keys move in the text (F.6).
+      const entry = shown[selected];
+      if (event.key === 'ArrowRight' && entry?.kind === 'folder') {
+        event.preventDefault();
+        enterFolder(entry.folder.id);
+      } else if (
+        event.key === 'ArrowLeft' &&
+        folderId !== null &&
+        filterInput.value === ''
+      ) {
+        event.preventDefault();
+        leaveFolder();
+      }
     } else if (event.key === 'Enter') {
       event.preventDefault();
       go(selected, event.shiftKey);
@@ -744,8 +1217,12 @@ function renderPopover(
     hideOverlay(overlay);
     overlays.popoverClose = null;
     if (historyEntry && !leaveHistory) {
+      // The folder's entry too, unless Back is taking it away already.
+      const back = folderEntry && leaving === null ? 2 : 1;
       historyEntry = false;
-      history.back();
+      folderEntry = false;
+      leaving = null;
+      history.go(-back);
     }
     if (returnFocus instanceof HTMLElement && returnFocus.isConnected) {
       returnFocus.focus({preventScroll: true});

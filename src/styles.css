@@ -978,6 +978,150 @@ body {
   font-style: italic;
 }
 
+/* Feature F (F.6; mock-up 13, user decision "A로", 2026-12-05). A folder
+   at the top: its icon and name in bold in the link colour, how many
+   pages it holds and how many show NEW or need a look, then a › that
+   says it opens in the panel; under them the first titles in it. */
+.pfp-popover .pfp-option-folder .pfp-option-title {
+  color: var(--link-color);
+  font-weight: bold;
+}
+
+.pfp-option-folder .pfp-option-head > .pfp-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.pfp-option-folder .pfp-option-head > .pfp-icon-folder {
+  color: var(--link-color);
+}
+
+.pfp-option-folder .pfp-option-head > .pfp-icon-next {
+  color: var(--pfp-muted-text-color);
+}
+
+.pfp-option-count {
+  flex: none;
+  color: var(--pfp-muted-text-color);
+  font-size: 0.8em;
+}
+
+.pfp-option-head > .pfp-status {
+  flex: none;
+}
+
+/* At the top a page's folder comes before its address, as on the list
+   page in a filter across folders. */
+.pfp-option-in {
+  display: inline-block;
+  max-width: min(100%, 14em);
+  margin-right: 0.6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.pfp-option-in .pfp-icon-folder {
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  margin-right: 0.2em;
+  vertical-align: -0.3em;
+}
+
+/* The page being viewed, where the panel opened at it: a label in the
+   link colour as Danbooru's forum labels are drawn, and a bar at its
+   edge. */
+.pfp-option-here {
+  flex: none;
+  padding: 0.125rem 0.25rem;
+  border: 1px solid var(--link-color);
+  border-radius: 0.25rem;
+  color: var(--link-color);
+  font-size: var(--text-xxs);
+  font-weight: bold;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pfp-popover .pfp-option[aria-current="page"] {
+  box-shadow: inset 3px 0 0 var(--link-color);
+}
+
+/* Inside a folder: All, which goes back to the top, then the folder and
+   how many pages it holds, over a line. */
+.pfp-popover-path {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--default-border-color);
+}
+
+.pfp-popover button.pfp-popover-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 8px 0 2px;
+  border: 0;
+  border-radius: var(--pfp-radius);
+  background: none;
+  box-shadow: none;
+  color: var(--link-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pfp-popover button.pfp-popover-back:hover {
+  background: var(--table-row-hover-background);
+  color: var(--link-hover-color);
+}
+
+.pfp-popover-back .pfp-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.pfp-popover-path-separator {
+  flex: none;
+  color: var(--pfp-muted-text-color);
+}
+
+.pfp-popover-folder {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: bold;
+}
+
+.pfp-popover-folder .pfp-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.pfp-popover-folder-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pfp-popover-folder-count {
+  flex: none;
+  padding-right: var(--pfp-gap);
+  color: var(--pfp-muted-text-color);
+  font-size: 0.85em;
+}
+
 .pfp-popover .pfp-popover-message {
   margin: 0;
   padding: 0 var(--pfp-gap);
@@ -2133,7 +2277,8 @@ body {
   font-size: 0.85em;
 }
 
-.pfp-folder-stale {
+/* Two classes: .pfp-status, later in this file, would take its colour. */
+.pfp-status.pfp-folder-stale {
   border-color: var(--forum-topic-status-rejected-color);
   color: var(--forum-topic-status-rejected-color);
 }
@@ -2921,6 +3066,11 @@ body {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
+  }
+
+  .pfp-popover button.pfp-popover-back {
+    min-height: 44px;
+    padding-right: 12px;
   }
 
   .pfp-toast {
