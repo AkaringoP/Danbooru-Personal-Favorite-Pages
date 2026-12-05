@@ -273,6 +273,12 @@ body {
   font-size: 0.9em;
 }
 
+.pfp-export-warning {
+  margin: 0;
+  color: var(--error-color);
+  overflow-wrap: anywhere;
+}
+
 /* Help: a mini wiki, one fold per topic; the keys are Danbooru's
    kbd.key. */
 .pfp-help {

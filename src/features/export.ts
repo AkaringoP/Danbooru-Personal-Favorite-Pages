@@ -1,5 +1,10 @@
 // The list page's Export (phase 2, T2.4 #8; PLAN D10).
-import {EXPORT_FILE_PREFIX, EXPORT_SCHEMA_VERSION, LOG_PREFIX} from '../config';
+import {
+  EXPORT_FILE_PREFIX,
+  EXPORT_SCHEMA_VERSION,
+  IMPORT_MAX_CHARS,
+  LOG_PREFIX,
+} from '../config';
 import {byId, isActiveFolder, type FolderRecord} from '../model/folder';
 import {localDate} from '../model/latest';
 import {listOrder, sortPages} from '../model/order';
@@ -136,6 +141,38 @@ export function exportFileName(user: {name: string}, kind: string): string {
  * @param user
  * @param options `only` the selected pages, in the list's order.
  */
+/**
+ * @param data What exportData answered.
+ * @return The file's text: one value a line, to be read, while that fits
+ *     what Import reads (IMPORT_MAX_CHARS); else on one line, which takes
+ *     a list of 10,000 pages about a third less (worst-case check,
+ *     2026-12-05).
+ */
+export function exportText(data: ReturnType<typeof exportData>): string {
+  const spaced = JSON.stringify(data, null, 1);
+  return spaced.length <= IMPORT_MAX_CHARS ? spaced : JSON.stringify(data);
+}
+
+/**
+ * @param records
+ * @param folders
+ * @return Whether an export of these is sure to fit IMPORT_MAX_CHARS on
+ *     one line, without building it: every text written twice over (JSON
+ *     escapes a quote as two characters) and room for the other fields.
+ */
+function surelyFits(
+  records: readonly PageRecord[],
+  folders: readonly FolderRecord[],
+): boolean {
+  let bound = 0;
+  for (const record of records) {
+    bound +=
+      2 * (record.url.length + record.title.length + record.memo.length) + 600;
+  }
+  for (const folder of folders) bound += 2 * folder.name.length + 300;
+  return bound <= IMPORT_MAX_CHARS;
+}
+
 export async function openExportDialog(
   user: User,
   {only}: {only?: readonly string[]} = {},
@@ -201,6 +238,33 @@ export async function openExportDialog(
     [memoBox, 'Include memos'],
   );
   const summary = makeElement('p', {className: 'pfp-export-summary'});
+  // A file Import could not read back (user request, 2026-12-05, after
+  // the worst-case check): it is still written, as a copy is better than
+  // none, but the dialog says so first.
+  const sizeWarning = makeElement('p', {
+    className: 'pfp-export-warning',
+    hidden: true,
+  });
+  const sizes = new Map<string, number>();
+  const fits = surelyFits(records, folders);
+
+  /** @return The one-line size of the export picked now. */
+  function sizeNow(): number {
+    const key = `${kind()} ${memoBox.checked}`;
+    let size = sizes.get(key);
+    if (size === undefined) {
+      size = JSON.stringify(
+        exportData(
+          user,
+          records,
+          {kind: kind(), includeMemos: memoBox.checked, only: picked},
+          folders,
+        ),
+      ).length;
+      sizes.set(key, size);
+    }
+    return size;
+  }
   const kind = () =>
     picked || shareOption.querySelector('input')!.checked ? 'share' : 'sync';
 
@@ -212,10 +276,7 @@ export async function openExportDialog(
       {kind: kind(), includeMemos: memoBox.checked, only: picked},
       folders,
     );
-    return {
-      name: exportFileName(user, kind()),
-      json: JSON.stringify(data, null, 1),
-    };
+    return {name: exportFileName(user, kind()), json: exportText(data)};
   }
 
   function download() {
@@ -332,12 +393,19 @@ export async function openExportDialog(
         (removed ? ` and ${countOf(removed, 'removal')}.` : '.');
     const empty = sharing ? !shared : !records.length;
     for (const button of actions) button.disabled = empty;
+    const size = fits || empty ? 0 : sizeNow();
+    sizeWarning.hidden = size <= IMPORT_MAX_CHARS;
+    sizeWarning.textContent = sizeWarning.hidden
+      ? ''
+      : 'Too large to import again: Import reads at most 20 MB, and this ' +
+        `is ${(size / 1024 / 1024).toFixed(1)} MB. Remove some pages or ` +
+        'shorten long memos and addresses.';
   }
 
   const close = openModal({
     heading: picked ? 'Export selected' : 'Export Favorite Pages',
     body: picked
-      ? [memoField, summary]
+      ? [memoField, summary, sizeWarning]
       : [
           makeElement(
             'div',
@@ -349,6 +417,7 @@ export async function openExportDialog(
             [syncOption, shareOption, memoField],
           ),
           summary,
+          sizeWarning,
           storageLine,
         ],
     buttons: actions,
