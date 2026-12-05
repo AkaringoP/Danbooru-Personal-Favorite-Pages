@@ -597,3 +597,63 @@ test('after Move to folder… and Rename the keyboard is back on the list ' +
   await waitFor(() => pfp.document.activeElement ===
     rowOf(pfp, '[Gardens]').querySelector('.pfp-edit'));
 });
+
+const subnav = (pfp, text) => pfp.$$('.pfp-subnav-action')
+    .find((button) => button.textContent === text);
+
+test('New folder makes an empty folder at the top of the list, refusing ' +
+    'a name another folder has and an empty one (user request, ' +
+    '2026-12-05)', async () => {
+  const pfp = await openList(SAMPLE);
+  subnav(pfp, 'New folder').click();
+  await waitFor(() => dialog(pfp));
+  assert.equal(dialog(pfp).querySelector('h2, .pfp-dialog-heading')
+      ?.textContent ?? dialog(pfp).getAttribute('aria-label'), 'New folder');
+  const name = dialog(pfp).querySelector('input[name=name]');
+  assert.equal(pfp.document.activeElement, name);
+  // Nothing typed.
+  primary(pfp).click();
+  await waitFor(() => name.getAttribute('aria-invalid') === 'true');
+  assert.equal(dialog(pfp).querySelector('.pfp-form-error').textContent,
+      'Give the folder a name.');
+  // Another folder's name, letter case aside.
+  type(pfp, name, 'ART');
+  assert.equal(name.hasAttribute('aria-invalid'), false);
+  primary(pfp).click();
+  await waitFor(() => name.getAttribute('aria-invalid') === 'true');
+  assert.equal(dialog(pfp).querySelector('.pfp-form-error').textContent,
+      'Another folder already has this name.');
+  type(pfp, name, '  Sketches ');
+  primary(pfp).click();
+  await waitFor(() => toast(pfp) === 'Made the folder "Sketches".');
+  assert.equal(dialog(pfp), null);
+  await waitFor(() => labels(pfp).includes('[Sketches]'));
+  assert.equal(labels(pfp)[0], '[Sketches]', 'at the top');
+  assert.equal(rowOf(pfp, '[Sketches]').querySelector('.pfp-folder-count')
+      .textContent, '0 pages');
+  const stored = plain(await pfp.probe('listAllFolders')(1))
+      .filter((folder) => folder.name === 'Sketches');
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].deletedAt, null);
+});
+
+test('New folder from inside a folder makes it at the top and shows the ' +
+    'top; closed, it makes nothing', async () => {
+  const pfp = await openList(SAMPLE, {url: `${LIST_URL}?folder=f-art`});
+  await waitFor(() => labels(pfp)[0] === 'Artist one');
+  subnav(pfp, 'New folder').click();
+  await waitFor(() => dialog(pfp));
+  press(pfp, 'Escape');
+  await waitFor(() => dialog(pfp) === null);
+  assert.deepEqual(labels(pfp), ['Artist one', 'Topic nine']);
+  assert.equal(plain(await pfp.probe('listAllFolders')(1)).length, 2);
+  subnav(pfp, 'New folder').click();
+  await waitFor(() => dialog(pfp));
+  type(pfp, dialog(pfp).querySelector('input[name=name]'), 'Sketches');
+  primary(pfp).click();
+  await waitFor(() => labels(pfp).includes('[Sketches]'));
+  assert.deepEqual(labels(pfp),
+      ['[Sketches]', 'Loose A', '[Art]', 'Loose B', '[Tag gardening]']);
+  assert.equal(new URL(pfp.window.location.href).searchParams.get('folder'),
+      null);
+});

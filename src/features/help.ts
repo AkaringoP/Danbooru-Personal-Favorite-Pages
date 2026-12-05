@@ -177,7 +177,7 @@ export async function openHelpDialog({
           'A forum post\'s or comment\'s "…" menu has "Save to ' +
             'Favorite Pages" too.',
         ),
-        item('New, above, adds any Danbooru address by hand.'),
+        item('New page, above, adds any Danbooru address by hand.'),
         item(
           'A forum topic can open at its latest page, and a report ' +
             'can end on the latest date: tick the box when saving.',
@@ -340,7 +340,10 @@ export async function openHelpDialog({
             'file, drop it on this page, or paste the text. A preview ' +
             'shows what would change before you Apply.',
         ),
-        item("On a phone, New, Export and Import are in Danbooru's menu (☰)."),
+        item(
+          'On a phone, New page, New folder, Export and Import are in ' +
+            "Danbooru's menu (☰).",
+        ),
         item(
           'Your own Backup merges (the newer change wins), watches ' +
             'included; any other file only adds pages.',

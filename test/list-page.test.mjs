@@ -117,9 +117,9 @@ test('the subnav gets the list actions and Help & Settings opens',
   const labels = pfp.$$('#subnav-menu .pfp-subnav-action')
       .map((button) => button.textContent);
   assert.deepEqual(labels,
-      ['New', 'Export', 'Import', 'Help & Settings']);
+      ['New page', 'New folder', 'Export', 'Import', 'Help & Settings']);
   assert.equal(pfp.$('#pfp-dialog'), null);
-  pfp.$$('#subnav-menu .pfp-subnav-action')[3].click();
+  pfp.$$('#subnav-menu .pfp-subnav-action')[4].click();
   await waitFor(() => pfp.$('#pfp-dialog'));
 });
 
@@ -128,7 +128,8 @@ test('a list with pages leaves every action to the subnav', async () => {
   // in Danbooru's menu on a phone anyway, and so is New, which no longer
   // sits beside the filter there.
   const pfp = await openList(many(1));
-  const actions = ['New', 'Export', 'Import', 'Help & Settings'];
+  const actions =
+      ['New page', 'New folder', 'Export', 'Import', 'Help & Settings'];
   assert.deepEqual(pfp.$$('.pfp-page button')
       .filter((button) => actions.includes(button.textContent)), []);
   assert.deepEqual(

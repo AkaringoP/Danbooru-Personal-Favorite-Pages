@@ -23,6 +23,7 @@ import {makeElement} from '../../ui/dom';
 import {isHotkeyEvent, matchesHotkey} from '../../ui/keys';
 import {openExportDialog} from '../export';
 import {openHelpDialog} from '../help';
+import {newFolderAsked} from '../folder-actions';
 import {initImportDrop, openImportDialog} from '../import/dialog';
 import {openSaveDialog} from '../save-dialog';
 import {checkPageStates} from '../page-status';
@@ -63,12 +64,15 @@ export async function initListPage(user: User | null): Promise<void> {
       );
       return;
     }
-    const actions = listActions(user);
+    // The view, once made: New folder goes to the top through it.
+    let shown: ListView | null = null;
+    const actions = listActions(user, () => shown?.showTop());
     // Before the wait, so the header does not shift once the list shows.
     initListSubnav(actions);
     initImportDrop(user);
     await app.settingsReady;
     const view = createListView(user, actions);
+    shown = view;
     root.replaceChildren(view.element);
     stateRefreshers.add(view.reload);
     overlayClosers.add(() => view.closeMenu());
@@ -142,17 +146,30 @@ async function afterDrawn(user: User, view: ListView): Promise<void> {
 
 /**
  * @param user
- * @return The list page's actions: New, Export, Import, Help & Settings.
+ * @param showTop Shows the top of the list, where a new folder is.
+ * @return The list page's actions: New page, New folder, Export, Import,
+ *     Help & Settings.
  */
-function listActions(user: User): PageAction[] {
+function listActions(user: User, showTop: () => void): PageAction[] {
   return [
     {
-      text: 'New',
+      // "New page", beside New folder (user request, 2026-12-05; "New"
+      // before).
+      text: 'New page',
       title: 'Add a page by its URL',
       // Inside a folder, a new page goes into it unless another is
       // picked (final review FR7, user decision 2026-12-05).
       run: () => openSaveDialog({editable: true, folderId: folderFromUrl()}),
       whenEmpty: true,
+    },
+    {
+      text: 'New folder',
+      title: 'Make an empty folder',
+      // Folders are at the top only (F-3): one made inside another
+      // shows there.
+      run: async () => {
+        if (await newFolderAsked(user.id)) showTop();
+      },
     },
     {
       text: 'Export',
@@ -202,7 +219,7 @@ function initListSubnav(actions: readonly PageAction[]): void {
     ...actions.map((action, i) =>
       makeElement('button', {
         type: 'button',
-        // The first is New.
+        // The first is New page.
         id: i === 0 ? SUBNAV_NEW_ID : null,
         className: 'pfp-subnav-action py-1.5 px-3',
         title: action.title,

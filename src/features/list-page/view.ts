@@ -112,6 +112,8 @@ export interface ListView {
   read: () => ListRead;
   focusFilter: () => void;
   showPageFromUrl: () => void;
+  /** Goes to the top of the list from inside a folder (New folder). */
+  showTop: () => void;
   closeMenu: (options?: {restoreFocus?: boolean}) => void;
   /** Puts what the day's checks did in the line above the list. */
   showNotes: (notes: readonly string[]) => void;
@@ -1687,6 +1689,9 @@ export function createListView(
     read: () => ({pages: state.pages, states: state.pageStates}),
     focusFilter,
     showPageFromUrl,
+    showTop: () => {
+      if (state.folderId !== null) goToFolder(null);
+    },
     closeMenu: options => {
       rowMenu.close(options);
       selection.closeMenu();

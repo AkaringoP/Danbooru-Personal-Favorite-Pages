@@ -360,7 +360,7 @@ test('New inside a folder offers to save there (final review FR7)',
     async () => {
       const newIn = async (pfp) => {
         pfp.$$('.pfp-subnav-action')
-            .find((button) => button.textContent === 'New').click();
+            .find((button) => button.textContent === 'New page').click();
         await waitFor(() => pfp.$('#pfp-dialog select[name=folder]'));
         return pfp.$('#pfp-dialog select[name=folder]');
       };

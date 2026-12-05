@@ -19,6 +19,7 @@ import {
 import type {UserId} from '../model/user';
 import {notifyPagesChanged} from '../registry';
 import {
+  createFolder,
   type FolderRemoval,
   type MoveTarget,
   movePages,
@@ -457,6 +458,80 @@ async function undoMoveShown(userId: UserId, move: PageMove): Promise<void> {
     console.error(LOG_PREFIX, err);
     showToast(describeError(err), {error: true});
   }
+}
+
+/**
+ * New folder (user request, 2026-12-05: a folder could only be made with
+ * a page going into it): a window with a name field, which takes the name
+ * as the save dialog takes a new folder's (F-8: no two live folders share
+ * a name, letter case aside; FOLDER_LIMIT). The folder goes at the top of
+ * the list, under the pinned ones, empty.
+ * @param userId
+ * @return The folder made, or null when the window closed without one or
+ *     did not open (another window is open).
+ */
+export function newFolderAsked(userId: UserId): Promise<ActiveFolder | null> {
+  return new Promise(resolve => {
+    let made: ActiveFolder | null = null;
+    let busy = false;
+    const error = makeElement('p', {
+      className: 'pfp-form-error',
+      role: 'alert',
+    });
+    error.hidden = true;
+    const input = makeElement('input', {
+      type: 'text',
+      name: 'name',
+      maxlength: FOLDER_NAME_MAX,
+      autocomplete: 'off',
+      oninput: () => {
+        input.removeAttribute('aria-invalid');
+        error.textContent = '';
+        error.hidden = true;
+      },
+    });
+    const primary = makeElement('button', {
+      type: 'submit',
+      className: 'button-primary',
+      text: 'Make',
+      onclick: (event: Event) => {
+        event.preventDefault();
+        void send();
+      },
+    });
+
+    async function send() {
+      if (busy) return;
+      busy = true;
+      primary.disabled = true;
+      try {
+        made = await createFolder(userId, input.value);
+        close?.();
+        showToast(`Made the folder "${made.name}".`);
+        notifyPagesChanged();
+      } catch (err) {
+        console.error(LOG_PREFIX, err);
+        error.textContent = describeError(err);
+        error.hidden = false;
+        input.setAttribute('aria-invalid', 'true');
+        input.focus();
+        busy = false;
+        primary.disabled = false;
+      }
+    }
+
+    const close = openModal({
+      heading: 'New folder',
+      body: [
+        makeField('label', 'Name', input, makeCounter(input, FOLDER_NAME_MAX)),
+        error,
+      ],
+      buttons: [primary],
+      onClose: () => resolve(made),
+      focus: input,
+    });
+    if (!close) resolve(null);
+  });
 }
 
 /**
