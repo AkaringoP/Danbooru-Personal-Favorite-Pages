@@ -3219,7 +3219,10 @@ body {
     display: grid;
     grid-template-columns: repeat(
       auto-fill,
-      minmax(max(24rem, calc((100% - 3 * var(--pfp-card-gap)) / 4)), 1fr)
+      minmax(
+        min(100%, max(24rem, calc((100% - 3 * var(--pfp-card-gap)) / 4))),
+        1fr
+      )
     );
     gap: var(--pfp-card-gap);
     --pfp-card-gap: 12px;
@@ -3250,12 +3253,11 @@ body {
     background-color: var(--card-background-color);
   }
 
-  /* A folder is tinted, a ticked card more and edged: no theme variable
-     tells either from the card in all four themes (dark and
-     halloween_night give the card's own colour), so the link colour is
-     mixed in. */
-  /* A folder has no bell: its pin keeps the card's right end. */
-  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-folder-row {
+  /* A card with no bell, a folder's or a page that cannot be watched:
+     its pin keeps the card's right end (final review GR9). */
+  .pfp-page.pfp-cards
+    .pfp-table.striped
+    tr.pfp-row:is(.pfp-folder-row, :has(> td.pfp-col-watch:empty)) {
     grid-template-areas:
       "select type . watch pin"
       "title title title title title"
@@ -3264,6 +3266,10 @@ body {
       "added added added actions handle";
   }
 
+  /* A folder is tinted, a ticked card more and edged: no theme variable
+     tells either from the card in all four themes (dark and
+     halloween_night give the card's own colour), so the link colour is
+     mixed in. */
   .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-folder-row {
     background-color: color-mix(
       in srgb, var(--card-background-color) 93%, var(--link-color));
@@ -3393,6 +3399,57 @@ body {
     margin-top: 7px;
   }
 
+  /* What a drag draws, which the card's own face above out-ranks: the
+     folder's card under a page takes the table's 16% tint, the lifted
+     card the link colour's edge (final review GR5); a card dropped in a
+     folder goes at once (GR7); the pill says "Move into…", so the hint
+     that would make the folder's card taller and shake the lines below
+     is left out (GR6). */
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-drop-target {
+    background-color: color-mix(
+      in srgb, var(--card-background-color) 84%, var(--link-color));
+  }
+
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-row-dragging {
+    border-color: var(--link-color);
+  }
+
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-row-gone {
+    display: none;
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-drop-hint {
+    display: none;
+  }
+
+  /* A chip is no wider than its card: an alias to a long tag ran past it
+     and made the page scroll sideways (final review GR4). Its tooltip
+     names the whole tag. */
+  .pfp-page.pfp-cards .pfp-table .pfp-statuses {
+    max-width: 100%;
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-status {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A touch screen keeps :hover on the card last tapped, and the rules
+     that keep a row's stripe then (P7) out-rank the card's face: it
+     went see-through (final review GR3). */
+  @media (hover: none) {
+    .pfp-page.pfp-cards
+      .pfp-table.striped
+      tr.pfp-row:not(
+        .pfp-folder-row,
+        .pfp-row-selected,
+        .pfp-drop-target
+      ):hover {
+      background-color: var(--card-background-color);
+    }
+  }
+
   /* A card whose centre is over a folder's card keeps following the
      pointer, at half its size about its centre (drag.ts, FILING_SCALE),
      as if going in, so the folder's name shows round it (final review
@@ -3406,7 +3463,10 @@ body {
   .pfp-page.pfp-cards .pfp-table tbody {
     grid-template-columns: repeat(
       auto-fill,
-      minmax(max(20rem, calc((100% - 4 * var(--pfp-card-gap)) / 5)), 1fr)
+      minmax(
+        min(100%, max(20rem, calc((100% - 4 * var(--pfp-card-gap)) / 5))),
+        1fr
+      )
     );
   }
 
