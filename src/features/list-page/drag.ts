@@ -90,9 +90,9 @@ interface Aim {
   /** Said in the pill and to screen readers. */
   where: string;
   /**
-   * A folder's card (G.2): the card keeps following the pointer, faded,
-   * over it, rather than wait in its gap; what is over the folder is the
-   * card, not the pointer at its corner.
+   * A folder's card (G.2): the card keeps following the pointer over it,
+   * at half its size (FILING_SCALE), rather than wait in its gap; what is
+   * over the folder is the card, not the pointer at its corner.
    */
   follow?: boolean;
 }
@@ -902,7 +902,7 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
       );
       if (move!.target?.follow) {
         // Over a folder's card: the folder stays in its own place, under
-        // the card, which follows the pointer, faded.
+        // the card, which follows the pointer at half its size.
         const folder = move!.index.get(move!.target.element)!;
         if (move!.from < folder && move!.to >= folder) move!.to = folder - 1;
         if (move!.from > folder && move!.to <= folder) move!.to = folder + 1;

@@ -107,6 +107,22 @@ function drop(pfp, {x, y}) {
   pointer(pfp, 'pointerup', pfp.document, {clientX: x, clientY: y});
 }
 
+/**
+ * Waits for a move to be saved: the cards are put in their new order at
+ * once, and ≡ takes no press until the save is done (state.committing).
+ */
+async function saved(pfp, order) {
+  await waitFor(async () => {
+    const stored = (await storedRecords(pfp))
+        .filter((page) => !page.folderId && !page.deletedAt)
+        .sort((x, y) => x.sortOrder - y.sortOrder).map((page) => page.title);
+    return JSON.stringify(stored) ===
+      JSON.stringify(order.filter((label) => !label.startsWith('[')));
+  });
+  await settle(5);
+  assert.deepEqual(labels(pfp), order);
+}
+
 /** The middle of card i's place. */
 const middleOf = (i) => ({
   x: boxOf(i).left + WIDTH / 2,
@@ -148,8 +164,7 @@ test('over a gap or the empty end of the last line, the nearest place ' +
   // Right of E, where the second line has no card.
   const at = lift(pfp, 'A', boxOf(5).left + 100, boxOf(5).top + 50);
   drop(pfp, at);
-  await waitFor(() => labels(pfp)[0] === 'B');
-  assert.deepEqual(labels(pfp), ['B', 'C', 'D', 'E', 'A']);
+  await saved(pfp, ['B', 'C', 'D', 'E', 'A']);
 
   // From the end to the gap between the first two cards: the first
   // card's place is nearer to its right edge than the second's.
@@ -251,15 +266,41 @@ test('a card goes into a folder\'s card from any side, its centre over ' +
     assert.equal(labelOf(pfp.$('.pfp-drop-target')), '[F]', label);
     assert.equal(pfp.$('.pfp-live').textContent, 'Move into F');
     const lifted = pfp.$('.pfp-row-dragging');
-    assert.ok(lifted.classList.contains('pfp-row-filing'),
-        'the card follows, faded');
+    assert.ok(lifted.classList.contains('pfp-row-filing'));
     assert.ok(!lifted.classList.contains('pfp-row-placeholder'));
-    assert.match(lifted.style.transform, /^translate/);
+    assert.match(lifted.style.transform, /^translate.* scale\(0\.5\)$/,
+        'the card follows the pointer at half its size');
     drop(pfp, mover.at());
     await waitFor(() => !labels(pfp).includes(label));
     assert.equal(await folderOf(pfp, label), 'f', label);
   }
   assert.deepEqual(labels(pfp), ['[F]', 'C', 'G']);
+});
+
+test('a card before a folder may pass it by and come back into it from ' +
+    'below: the folder steps back for the place after it, then home',
+async () => {
+  // Re-review: for a card that comes before the folder, a centre on the
+  // folder's lower right is the place after the folder, so the folder
+  // steps back one place, as any card would; its middle takes it home.
+  const pfp = await openCards(WITH_FOLDER);
+  const folderRow = () => rowsOf(pfp)[indexOf(pfp, '[F]')];
+  const mover = grab(pfp, 'A');
+  const below = middleOf(4);
+  glide(mover, mover.centre, below, () => {});
+  assert.equal(folderRow().style.transform, 'translate(-300px, 0px)',
+      'A is placed after D: the folder steps back');
+  const up = {x: middleOf(1).x, y: boxOf(1).top + HEIGHT - 20};
+  glide(mover, below, up, () => {});
+  assert.equal(pfp.$('.pfp-drop-target'), null);
+  assert.equal(folderRow().style.transform, 'translate(-300px, 0px)',
+      'on the folder\'s lower edge: after it');
+  glide(mover, up, middleOf(1), () => {});
+  assert.equal(labelOf(pfp.$('.pfp-drop-target')), '[F]');
+  assert.equal(folderRow().style.transform, '', 'home, under the card');
+  drop(pfp, mover.at());
+  await waitFor(() => !labels(pfp).includes('A'));
+  assert.equal(await folderOf(pfp, 'A'), 'f');
 });
 
 test('a folder card\'s sides are places: nearer its top left corner ' +
@@ -301,8 +342,7 @@ test('the list\'s bottom is judged by the card\'s centre, not by the ' +
   assert.equal(pfp.$('.pfp-row-placeholder'), null);
   assert.equal(pfp.$('.pfp-drag-pill').hidden, true);
   drop(pfp, mover.at());
-  await waitFor(() => labels(pfp)[0] === 'B');
-  assert.deepEqual(labels(pfp), ['B', 'C', 'D', 'A', 'E', '[F]']);
+  await saved(pfp, ['B', 'C', 'D', 'A', 'E', '[F]']);
   // Well below it, the card goes home and nothing moves.
   const away = grab(pfp, 'B');
   away.centreTo(boxOf(4).left + WIDTH / 2, tbody.bottom + 40);

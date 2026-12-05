@@ -3424,13 +3424,15 @@ body {
 
   /* A chip is no wider than its card: an alias to a long tag ran past it
      and made the page scroll sideways (final review GR4). Its tooltip
-     names the whole tag. */
-  .pfp-page.pfp-cards .pfp-table .pfp-statuses {
+     names the whole tag. The words are cut, not the chip, whose tap area
+     on a touch screen stands out of it (R50). */
+  .pfp-page.pfp-cards .pfp-table .pfp-statuses,
+  .pfp-page.pfp-cards .pfp-table .pfp-status {
     max-width: 100%;
   }
 
-  .pfp-page.pfp-cards .pfp-table .pfp-status {
-    max-width: 100%;
+  .pfp-page.pfp-cards .pfp-table .pfp-status-text {
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -3448,14 +3450,6 @@ body {
       ):hover {
       background-color: var(--card-background-color);
     }
-  }
-
-  /* A card whose centre is over a folder's card keeps following the
-     pointer, at half its size about its centre (drag.ts, FILING_SCALE),
-     as if going in, so the folder's name shows round it (final review
-     GR1). No slide, which would lag behind the pointer. */
-  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-row-dragging.pfp-row-filing {
-    transition: none;
   }
 }
 
