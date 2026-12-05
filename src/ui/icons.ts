@@ -43,6 +43,18 @@ const ICON_SHAPES = Object.freeze({
     ['rect', {x: 4, y: 13, width: 7, height: 7, rx: 1.5}],
     ['rect', {x: 13, y: 13, width: 7, height: 7, rx: 1.5}],
   ],
+  // Small cards (G.3): nine to a square.
+  compact: [
+    ['rect', {x: 4, y: 4, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 10, y: 4, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 16, y: 4, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 4, y: 10, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 10, y: 10, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 16, y: 10, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 4, y: 16, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 10, y: 16, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 16, y: 16, width: 4, height: 4, rx: 1}],
+  ],
   // The list page's view settings (user request, 2026-12-04): the
   // filter's magnifier, the order chip's arrows and its opener, and
   // the direction (CSS turns it for descending).

@@ -61,7 +61,8 @@ async function seedFolders(indexedDB, folders) {
   seeder.close();
 }
 
-async function openCards({pages, folders = [], phone = false}) {
+async function openCards({pages, folders = [], phone = false,
+  view = 'cards'}) {
   const indexedDB = await seededDatabase(pages);
   await seedFolders(indexedDB, folders);
   const pfp = loadScript({
@@ -76,7 +77,7 @@ async function openCards({pages, folders = [], phone = false}) {
   opened.push(pfp);
   await pageReady(pfp);
   await waitFor(() => pfp.$('.pfp-list tbody tr.pfp-row'));
-  pfp.$('.pfp-view-cards').click();
+  pfp.$(`.pfp-view-${view}`).click();
   layOut(pfp);
   return pfp;
 }
@@ -156,6 +157,21 @@ test('a card follows the pointer both ways; the cards between take the ' +
   const stored = (await storedRecords(pfp))
       .sort((a, b) => a.sortOrder - b.sortOrder).map((page) => page.title);
   assert.deepEqual(stored, ['B', 'C', 'D', 'A', 'E']);
+});
+
+test('small cards are dragged on the grid too (G.3)', async () => {
+  const pfp = await openCards({pages: PAGES, view: 'compact'});
+  const {x, y} = middleOf(3);
+  const at = lift(pfp, 'A', x + 20, y + 10);
+  assert.deepEqual(rowsOf(pfp).map((row) => row.style.transform), [
+    'translate(20px, 210px)',
+    'translate(-300px, 0px)',
+    'translate(-300px, 0px)',
+    'translate(600px, -200px)',
+    '',
+  ]);
+  drop(pfp, at);
+  await saved(pfp, ['B', 'C', 'D', 'A', 'E']);
 });
 
 test('over a gap or the empty end of the last line, the nearest place ' +

@@ -127,9 +127,10 @@ export type PageSize = (typeof PAGE_SIZES)[number];
 
 /**
  * How the list page shows its rows wider than a phone (feature G, G-2): a
- * table, or cards. A phone keeps its own cards whatever is picked.
+ * table, cards, or small cards (G.3: eight to a line, the memo in a
+ * popover). A phone keeps its own cards whatever is picked.
  */
-export const LIST_LAYOUTS = ['table', 'cards'] as const;
+export const LIST_LAYOUTS = ['table', 'cards', 'compact'] as const;
 export type ListLayout = (typeof LIST_LAYOUTS)[number];
 
 /** The settings in effect (the order last picked, and Settings' tab). */

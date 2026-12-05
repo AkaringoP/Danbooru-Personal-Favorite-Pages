@@ -267,7 +267,7 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
       min: own.indexOf(true),
       max: own.lastIndexOf(true),
       // A phone shows cards one under another whatever was picked.
-      grid: state.layout === 'cards' && !isMobileLayout(),
+      grid: state.layout !== 'table' && !isMobileLayout(),
     };
   }
 

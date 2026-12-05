@@ -416,6 +416,8 @@ test('settings: only known fields are kept, damage falls back',
     defaultSortDir: 'desc', showMemoBand: false, showTagFlags: false,
     quickSave: false, openLatest: false, newFirst: false,
     confirmRemove: false, pageSize: 100, listLayout: 'cards'});
+  assert.equal(read({listLayout: 'compact'}).listLayout, 'compact',
+      'small cards (G.3)');
   await pfp.probe('saveSettings')({defaultSort: 'type'});
   await pfp.probe('saveSettings')({showMemoBand: false});
   await pfp.probe('saveSettings')({defaultSortDir: 'desc', extra: 1});

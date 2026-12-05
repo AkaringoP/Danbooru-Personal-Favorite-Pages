@@ -51,23 +51,23 @@ test('the list starts as a table; Cards turns it into cards, and back',
       'beside the direction chip');
   assert.deepEqual(
       pfp.$$('.pfp-view-switch button').map((b) => b.getAttribute('aria-label')),
-      ['Show as a table', 'Show as cards']);
+      ['Show as a table', 'Show as cards', 'Show as small cards']);
   const page = pfp.$('.pfp-page');
   assert.equal(page.classList.contains('pfp-cards'), false);
-  assert.deepEqual(pressed(pfp), ['true', 'false']);
+  assert.deepEqual(pressed(pfp), ['true', 'false', 'false']);
   const rows = rowIds(pfp);
   pfp.$('.pfp-select').click();
 
   pfp.$('.pfp-view-cards').click();
   assert.equal(page.classList.contains('pfp-cards'), true);
-  assert.deepEqual(pressed(pfp), ['false', 'true']);
+  assert.deepEqual(pressed(pfp), ['false', 'true', 'false']);
   assert.deepEqual(rowIds(pfp), rows, 'the same rows');
   assert.equal(pfp.$('.pfp-select').checked, true, 'the tick stays');
   assert.equal(pfp.$('.pfp-memo-text').textContent, 'every morning');
 
   pfp.$('.pfp-view-table').click();
   assert.equal(page.classList.contains('pfp-cards'), false);
-  assert.deepEqual(pressed(pfp), ['true', 'false']);
+  assert.deepEqual(pressed(pfp), ['true', 'false', 'false']);
 });
 
 test('the view picked is remembered in this browser', async () => {
@@ -78,11 +78,11 @@ test('the view picked is remembered in this browser', async () => {
     (await first.probe('getSettings')()).listLayout === 'cards');
   // Pressing the one in use saves nothing more and changes nothing.
   first.$('.pfp-view-cards').click();
-  assert.deepEqual(pressed(first), ['false', 'true']);
+  assert.deepEqual(pressed(first), ['false', 'true', 'false']);
 
   const second = await openList(indexedDB);
   assert.equal(second.$('.pfp-page').classList.contains('pfp-cards'), true);
-  assert.deepEqual(pressed(second), ['false', 'true']);
+  assert.deepEqual(pressed(second), ['false', 'true', 'false']);
   second.$('.pfp-view-table').click();
   await waitFor(async () =>
     (await second.probe('getSettings')()).listLayout === 'table');

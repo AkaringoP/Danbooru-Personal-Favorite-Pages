@@ -161,6 +161,38 @@ body {
   white-space: nowrap;
 }
 
+/* A colour for each kind of page (G.3, user decisions 2026-12-05), so
+   a list of small cards can be told apart at a glance: Danbooru's tag
+   category colours, the only hues every theme sets for its own
+   background (040_colors.scss at 863ec6c), one to a kind of related
+   pages, grey for the rest. The words stay the text colour. Folders keep
+   the plain chip: their rows are tinted already. */
+.pfp-chip[data-type] {
+  --pfp-type-color: var(--pfp-muted-text-color);
+  border-color: color-mix(in srgb, var(--pfp-type-color) 65%, transparent);
+  background: color-mix(in srgb, var(--pfp-type-color) 16%, transparent);
+}
+
+.pfp-chip:is([data-type='post'], [data-type='post-search']) {
+  --pfp-type-color: var(--character-tag-color);
+}
+
+.pfp-chip[data-type='wiki'] {
+  --pfp-type-color: var(--general-tag-color);
+}
+
+.pfp-chip[data-type='artist'] {
+  --pfp-type-color: var(--artist-tag-color);
+}
+
+.pfp-chip[data-type='user'] {
+  --pfp-type-color: var(--copyright-tag-color);
+}
+
+.pfp-chip:is([data-type='forum'], [data-type='comment']) {
+  --pfp-type-color: var(--meta-tag-color);
+}
+
 .pfp-field-note {
   margin: 0;
   color: var(--pfp-muted-text-color);
@@ -3175,6 +3207,64 @@ body {
   background: var(--default-border-color);
 }
 
+/* A small card's memo (G.3): the menu's box, as wide as the memo needs
+   up to about a card and a half; a long memo scrolls. Its buttons are
+   small and at the right, as a dialog's are. */
+.pfp-menu.pfp-memo-pop {
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 8px));
+  padding: 8px 8px 6px 10px;
+}
+
+.pfp-memo-pop .pfp-memo-pop-text {
+  max-height: 12.5em;
+  overflow: auto;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.pfp-memo-pop .pfp-memo-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.pfp-memo-pop .pfp-memo-pop-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  box-sizing: border-box;
+  height: 26px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid var(--default-border-color);
+  border-radius: var(--pfp-radius);
+  background: transparent;
+  box-shadow: none;
+  color: var(--link-color);
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.pfp-memo-pop .pfp-memo-pop-button:hover {
+  background: var(--table-row-hover-background);
+  color: var(--link-hover-color);
+}
+
+.pfp-memo-pop .pfp-memo-pop-button .pfp-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.pfp-memo-pop .pfp-memo-pop-button:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+
 /* Narrow desktop windows and zoomed pages: drop the date and let Memo
    size to its content, so Title is not squeezed to a few letters. */
 @media (max-width: 900px) {
@@ -3466,6 +3556,175 @@ body {
 
   .pfp-page.pfp-cards .pfp-table .pfp-memo-text {
     -webkit-line-clamp: 5;
+  }
+}
+
+/* Small cards (G.3; mock-ups G3-*, user decisions 2026-12-05): the
+   cards' rules with less on each card, eight to a line from about 1280px
+   and as many as fit below (8.75rem each at least). The tick, pin and
+   bell; the title (two lines), its chips and address; the type, the memo
+   button (its popover holds the memo, view.ts) and ⋯ ≡. The memo, date
+   and ✎ ✕ are left out: ⋯ leads with Edit and Remove, as on a phone. */
+@media not all and (max-width: 660px) {
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tbody {
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(
+        min(100%, max(8.75rem, calc((100% - 7 * var(--pfp-card-gap)) / 8))),
+        1fr
+      )
+    );
+    --pfp-card-gap: 8px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table.striped tr.pfp-row,
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table.striped
+    tr.pfp-row:is(.pfp-folder-row, :has(> td.pfp-col-watch:empty)) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas:
+      "select . pin watch"
+      "title title title title"
+      ". . . ."
+      "type type actions handle";
+    column-gap: 0;
+    padding: 3px 3px 3px 4px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table.striped
+    tr.pfp-row:is(.pfp-folder-row, :has(> td.pfp-col-watch:empty)) {
+    grid-template-areas:
+      "select . watch pin"
+      "title title title title"
+      ". . . ."
+      "type type actions handle";
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table.striped tr.pfp-row::after {
+    content: none;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table
+    tr.pfp-row
+    > :is(td.pfp-col-memo, td.pfp-col-added) {
+    display: none;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-select {
+    padding: 0 0 0 2px;
+    align-self: center;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-icon-button {
+    min-width: 26px;
+    min-height: 26px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-title {
+    padding: 0 3px 2px 4px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table
+    .pfp-col-title
+    > a:not(.pfp-folder-link) {
+    font-size: 1em;
+    -webkit-line-clamp: 2;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-row-url {
+    font-size: 0.8em;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-folder-link {
+    gap: 6px;
+    font-size: 1em;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-folder-link .pfp-icon-folder {
+    width: 20px;
+    height: 20px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-folder-count {
+    padding-left: 26px;
+    font-size: 0.85em;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-type {
+    gap: 2px;
+    min-width: 0;
+    padding-left: 2px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-chip {
+    overflow: hidden;
+    font-size: 0.75em;
+    text-overflow: ellipsis;
+  }
+
+  /* The memo button is its icon alone, its name in its label. */
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-memo-toggle {
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 26px;
+    height: 26px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--pfp-radius);
+    color: var(--link-color);
+    font-size: 0;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table
+    .pfp-col-type
+    .pfp-memo-toggle[aria-expanded='true'] {
+    background: var(--table-row-hover-background);
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-memo-toggle .pfp-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-memo-toggle:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-actions {
+    grid-row: 4;
+    grid-column: 3 / -1;
+    margin: 0;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table
+    tr.pfp-row
+    > td.pfp-col-actions:has(+ td.pfp-col-handle) {
+    grid-column: 3;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-handle {
+    margin: 0;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table
+    td.pfp-col-actions
+    :is(.pfp-edit, .pfp-remove) {
+    display: none;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-icon-button.pfp-phone-only {
+    display: inline-flex;
   }
 }
 

@@ -1,7 +1,9 @@
 // A list row's ⋯ menu (task L): moves to other list pages (Resolved 31),
-// and on a phone Edit / Remove as well (Resolved 43).
+// and on a phone Edit / Remove as well (Resolved 43). Small cards' memo
+// popover (G.3) is the same kind of popup: one of the two is open at most.
 import {isPinned} from '../../model/record';
 import {makeElement} from '../../ui/dom';
+import {makeIcon} from '../../ui/icons';
 import {moveRequest, partBounds} from './move';
 import type {MoveRequest} from './move';
 import {layerOrder, pageOffset, pageSize} from './state';
@@ -17,6 +19,14 @@ export interface RowAction {
   run: () => unknown;
 }
 
+/** A memo to show in its popover (G.3), and the buttons under it. */
+export interface MemoView {
+  /** The popover's name: whose memo it is. */
+  label: string;
+  text: string;
+  actions: ReadonlyArray<RowAction & {icon: 'edit' | 'remove'}>;
+}
+
 /** The ⋯ menu of the list's rows; at most one is open. */
 export interface RowMenu {
   /**
@@ -24,6 +34,11 @@ export interface RowMenu {
    * this button's with `actions()` (nothing opens for an empty list).
    */
   toggle(button: HTMLElement, actions: () => Array<RowAction | null>): void;
+  /**
+   * A small card's memo button pressed (G.3): as toggle, with the memo
+   * and its Edit and Remove in place of a menu (nothing opens for null).
+   */
+  toggleMemo(button: HTMLElement, memo: () => MemoView | null): void;
   close(options?: {restoreFocus?: boolean}): void;
 }
 
@@ -64,6 +79,99 @@ export function createRowMenu(): RowMenu {
     const wasOpen = rowMenu !== null && rowMenu.button === button;
     closeRowMenu();
     if (!wasOpen) openRowMenu(button, actions());
+  }
+
+  /**
+   * @param button
+   * @param memo
+   */
+  function toggleMemo(button: HTMLElement, memo: () => MemoView | null) {
+    const wasOpen = rowMenu !== null && rowMenu.button === button;
+    closeRowMenu();
+    const view = wasOpen ? null : memo();
+    if (view) openMemo(button, view);
+  }
+
+  /**
+   * The memo as it is written, under it its buttons, small, with their
+   * words (user request, 2026-12-05). A dialog that is not modal: the
+   * focus starts on its first button, Tab goes round its buttons, Esc
+   * and a press outside close it.
+   * @param button
+   * @param view
+   */
+  function openMemo(button: HTMLElement, view: MemoView) {
+    const text = makeElement('div', {
+      id: 'pfp-memo-pop-text',
+      className: 'pfp-memo-pop-text',
+      text: view.text,
+    });
+    const pop = makeElement(
+      'div',
+      {
+        className: 'pfp-menu pfp-memo-pop',
+        role: 'dialog',
+        'aria-label': view.label,
+        'aria-describedby': text.id,
+        tabindex: -1,
+        onkeydown: onMemoKeydown,
+      },
+      [
+        text,
+        makeElement(
+          'div',
+          {className: 'pfp-memo-pop-actions'},
+          view.actions.map(action =>
+            makeElement(
+              'button',
+              {
+                type: 'button',
+                className: 'pfp-memo-pop-button',
+                disabled: !action.enabled,
+                onclick: action.run,
+              },
+              [makeIcon(action.icon), action.label],
+            ),
+          ),
+        ),
+      ],
+    );
+    document.body.appendChild(pop);
+    placeRowMenu(pop, button, 'start');
+    rowMenu = {button, menu: pop};
+    button.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', onOutsidePointer, true);
+    window.addEventListener('resize', onMenuResize);
+    (memoButtons(pop)[0] || pop).focus();
+  }
+
+  /**
+   * @param pop
+   * @return The popover's enabled buttons.
+   */
+  function memoButtons(pop: Element): HTMLElement[] {
+    return [
+      ...pop.querySelectorAll<HTMLElement>(
+        '.pfp-memo-pop-button:not(:disabled)',
+      ),
+    ];
+  }
+
+  function onMemoKeydown(event: KeyboardEvent) {
+    // Keep Danbooru's shortcuts and ours out of it, as the menu does.
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeRowMenu({restoreFocus: true});
+    } else if (event.key === 'Tab') {
+      event.preventDefault();
+      const buttons = memoButtons(event.currentTarget as Element);
+      if (!buttons.length) return;
+      const at = buttons.indexOf(document.activeElement as HTMLElement);
+      const step = event.shiftKey ? -1 : 1;
+      const next = at < 0 ? (step > 0 ? 0 : -1) : at + step;
+      buttons[(next + buttons.length) % buttons.length].focus();
+    }
   }
 
   /**
@@ -109,11 +217,17 @@ export function createRowMenu(): RowMenu {
   /**
    * Under the button, right edges aligned (⋯ is the last thing in the
    * row); left edges aligned when that would leave the window (a status
-   * chip under a title, B.6); above it when there is no room below.
+   * chip under a title, B.6); above it when there is no room below. A
+   * memo popover (G.3) is the other way round: its button starts a card.
    * @param menu
    * @param button
+   * @param align The edge the two share, where the window has room.
    */
-  function placeRowMenu(menu: HTMLElement, button: HTMLElement) {
+  function placeRowMenu(
+    menu: HTMLElement,
+    button: HTMLElement,
+    align: 'start' | 'end' = 'end',
+  ) {
     const anchor = button.getBoundingClientRect();
     const size = menu.getBoundingClientRect();
     const fitsBelow =
@@ -124,9 +238,16 @@ export function createRowMenu(): RowMenu {
         ? anchor.top - MENU_GAP_PX - size.height
         : anchor.bottom + MENU_GAP_PX;
     const rightAligned = anchor.right - size.width;
+    const room = document.documentElement.clientWidth - MENU_GAP_PX;
     const left = Math.max(
       MENU_GAP_PX,
-      rightAligned >= MENU_GAP_PX ? rightAligned : anchor.left,
+      align === 'start'
+        ? anchor.left + size.width <= room
+          ? anchor.left
+          : Math.min(rightAligned, room - size.width)
+        : rightAligned >= MENU_GAP_PX
+          ? rightAligned
+          : anchor.left,
     );
     menu.style.top = `${top + window.scrollY}px`;
     menu.style.left = `${left + window.scrollX}px`;
@@ -183,7 +304,7 @@ export function createRowMenu(): RowMenu {
     closeRowMenu();
   }
 
-  return {toggle: toggleRowMenu, close: closeRowMenu};
+  return {toggle: toggleRowMenu, toggleMemo, close: closeRowMenu};
 }
 
 /**

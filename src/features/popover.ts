@@ -939,6 +939,7 @@ function renderPopover(
             : null,
           makeElement('span', {
             className: 'pfp-chip',
+            'data-type': classify(page.url),
             text: classify(page.url),
           }),
           pinSlot(isPinned(page)),
