@@ -3201,8 +3201,11 @@ body {
    2026-12-05). Every row of the table is shown: the title (three lines,
    as in the table), its status chips and address, the type, pin, bell,
    memo, date and buttons. ≡ drags a card in two dimensions (G.2,
-   drag.ts). Above the 900px rules, which this undoes. */
-@media (min-width: 661px) {
+   drag.ts). Above the 900px rules, which this undoes. The query is the
+   phone layout's (MOBILE_QUERY) turned round, as drag.ts reads it: "min-
+   width: 661px" left a window 660.5px wide in neither (final review
+   GR12). */
+@media not all and (max-width: 660px) {
   .pfp-page.pfp-cards .pfp-table,
   .pfp-page.pfp-cards .pfp-table tbody {
     display: block;
@@ -3388,6 +3391,14 @@ body {
   .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-handle {
     grid-area: handle;
     margin-top: 7px;
+  }
+
+  /* A card whose centre is over a folder's card keeps following the
+     pointer, at half its size about its centre (drag.ts, FILING_SCALE),
+     as if going in, so the folder's name shows round it (final review
+     GR1). No slide, which would lag behind the pointer. */
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-row-dragging.pfp-row-filing {
+    transition: none;
   }
 }
 
