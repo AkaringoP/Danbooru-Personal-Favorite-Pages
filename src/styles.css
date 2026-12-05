@@ -2548,10 +2548,13 @@ body {
 }
 
 /* pan-y: a swipe that starts on ≡ still scrolls the page; a finger
-   resting on it lifts the row (DRAG_HOLD_MS). */
+   resting on it lifts the row (DRAG_HOLD_MS). As big as the row's other
+   buttons for a mouse, so the custom order's rows are no taller than
+   the other orders' (user report, 2026-12-05: 44px made every row 9px
+   taller); a finger's 44px on a touch screen (R50). */
 .pfp-page .pfp-handle {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 32px;
+  min-height: 32px;
   color: var(--pfp-muted-text-color);
   cursor: grab;
   touch-action: pan-y;
@@ -3767,6 +3770,11 @@ body {
 }
 
 @media (pointer: coarse) {
+  .pfp-page .pfp-handle {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .pfp-tag-flags .pfp-flag {
     width: 26px;
     height: 64px;
