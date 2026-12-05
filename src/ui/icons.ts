@@ -35,6 +35,14 @@ const ICON_SHAPES = Object.freeze({
     ['circle', {cx: 4.5, cy: 18, r: 1.3}],
   ],
   next: [['path', {d: 'M9 5l7 7-7 7'}]],
+  // The list page's two views (feature G): rows of a table, and cards.
+  rows: [['path', {d: 'M4 6h16M4 12h16M4 18h16'}]],
+  cards: [
+    ['rect', {x: 4, y: 4, width: 7, height: 7, rx: 1.5}],
+    ['rect', {x: 13, y: 4, width: 7, height: 7, rx: 1.5}],
+    ['rect', {x: 4, y: 13, width: 7, height: 7, rx: 1.5}],
+    ['rect', {x: 13, y: 13, width: 7, height: 7, rx: 1.5}],
+  ],
   // The list page's view settings (user request, 2026-12-04): the
   // filter's magnifier, the order chip's arrows and its opener, and
   // the direction (CSS turns it for descending).

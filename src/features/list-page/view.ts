@@ -8,7 +8,7 @@ import {
   SORT_MODES,
   WATCH_LIMIT,
 } from '../../config';
-import type {SortMode} from '../../config';
+import type {ListLayout, SortMode} from '../../config';
 import {
   byId,
   folderResolver,
@@ -41,7 +41,7 @@ import {makeNewChip, makeStatusChips, makeUncheckedChip} from '../../ui/status';
 import {countOf} from '../../ui/text';
 import {showToast} from '../../ui/toast';
 import {keepAliased, removeAliased, replaceAliased} from '../alias-choice';
-import {emptyListMessage, rememberOrder} from '../order';
+import {emptyListMessage, rememberOrder, rememberLayout} from '../order';
 import {removeSavedPage} from '../remove-page';
 import {openSaveDialog} from '../save-dialog';
 import {
@@ -207,6 +207,29 @@ export function createListView(
     },
     [makeIcon('up')],
   );
+  // Table or cards (feature G, G-2): beside the direction, wider than a
+  // phone only; a phone keeps its own cards (CSS hides the switch).
+  const viewButton = (view: ListLayout, label: string) =>
+    makeElement(
+      'button',
+      {
+        type: 'button',
+        className: `pfp-view-${view}`,
+        title: label,
+        'aria-label': label,
+        onclick: () => {
+          if (state.layout === view) return;
+          state.layout = view;
+          rememberLayout(view);
+          showView();
+        },
+      },
+      [makeIcon(view === 'table' ? 'rows' : 'cards')],
+    );
+  const viewButtons = [
+    viewButton('table', 'Show as a table'),
+    viewButton('cards', 'Show as cards'),
+  ];
   const filterInput = makeElement('input', {
     type: 'search',
     id: 'pfp-filter',
@@ -379,6 +402,11 @@ export function createListView(
           ]),
         ]),
         dirButton,
+        makeElement(
+          'span',
+          {className: 'pfp-view-switch', role: 'group', 'aria-label': 'View'},
+          viewButtons,
+        ),
       ]),
       makeElement(
         'div',
@@ -1681,6 +1709,18 @@ export function createListView(
   }
 
   render();
+  /** Puts the view picked on the page and on the switch (feature G). */
+  function showView() {
+    element.classList.toggle('pfp-cards', state.layout === 'cards');
+    for (const button of viewButtons) {
+      button.setAttribute(
+        'aria-pressed',
+        String(button.classList.contains(`pfp-view-${state.layout}`)),
+      );
+    }
+  }
+  showView();
+
   return {
     element,
     reload,

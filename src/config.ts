@@ -125,6 +125,13 @@ export const FILTER_DELAY_FROM = 1000;
 export const FILTER_DELAY_MS = 100;
 export type PageSize = (typeof PAGE_SIZES)[number];
 
+/**
+ * How the list page shows its rows wider than a phone (feature G, G-2): a
+ * table, or cards. A phone keeps its own cards whatever is picked.
+ */
+export const LIST_LAYOUTS = ['table', 'cards'] as const;
+export type ListLayout = (typeof LIST_LAYOUTS)[number];
+
 /** The settings in effect (the order last picked, and Settings' tab). */
 export interface Settings {
   defaultSort: SortMode;
@@ -150,6 +157,8 @@ export interface Settings {
   confirmRemove: boolean;
   /** Rows on a list page. */
   pageSize: PageSize;
+  /** The list page's view, last picked beside the order (feature G). */
+  listLayout: ListLayout;
 }
 
 // The hotkeys are fixed (Resolved 57): Settings has no key to change
@@ -193,6 +202,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   newFirst: true,
   confirmRemove: true,
   pageSize: 20,
+  listLayout: 'table',
 });
 
 /** Sort modes; `dir` is the natural direction a mode starts in. */
