@@ -104,6 +104,11 @@ export interface DragHooks {
   carried(id: string): string[];
   /** Moves pages dropped on a folder, or asks where with the picker. */
   drop(ids: string[], target: DropTarget): void;
+  /**
+   * A drag has ended, after `commit` or `drop` was called if either was:
+   * a redraw held back meanwhile may run.
+   */
+  idle(): void;
 }
 
 /** The pointer drag of the list's rows. */
@@ -318,7 +323,7 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
         const {pointerId, x, y} = hold!;
         endHold();
         startDrag(row, handle, pointerId, x, y, false);
-        if (move && move.row === row) signalLift(row);
+        if (move && move.row === row) signalLift(row, !move.several);
       }, DRAG_HOLD_MS),
     };
     document.addEventListener('pointermove', onHoldMove);
@@ -333,8 +338,10 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
    * 2026-12-04: nothing showed when the wait was over).
    * @param row
    */
-  function signalLift(row: HTMLElement) {
-    row.classList.add('pfp-row-lifted');
+  function signalLift(row: HTMLElement, ring: boolean) {
+    // Several pages: the row is a faded placeholder already, which the
+    // ring's keyframes would light up.
+    if (ring) row.classList.add('pfp-row-lifted');
     if (navigator.vibrate) navigator.vibrate(30);
   }
 
@@ -497,12 +504,14 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
     const {x, y} = move;
     const inside = (rect: DOMRect) =>
       x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-    if (move.strip) {
-      for (const chip of move.strip.querySelectorAll<HTMLElement>(
+    if (isOnStrip(move)) {
+      // A chip, or nothing: the rows under the strip are out of sight.
+      for (const chip of move.strip!.querySelectorAll<HTMLElement>(
         '.pfp-drop-chip',
       )) {
         if (inside(chip.getBoundingClientRect())) return chipAim(chip);
       }
+      return null;
     }
     for (const candidate of move.candidates) {
       const rect = candidate.getBoundingClientRect();
@@ -535,6 +544,22 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
       }
     }
     return null;
+  }
+
+  /**
+   * @param move
+   * @return Whether the pointer is over the strip of folders.
+   */
+  function isOnStrip(move: Move): boolean {
+    const strip = move.strip?.getBoundingClientRect();
+    return (
+      strip !== undefined &&
+      strip.height > 0 &&
+      move.x >= strip.left &&
+      move.x <= strip.right &&
+      move.y >= strip.top &&
+      move.y <= strip.bottom
+    );
   }
 
   /**
@@ -572,7 +597,11 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
     } else if (move.pill) {
       move.pill.hidden = true;
     }
-    if (move.target) announce(move.target.where);
+    if (move.target) {
+      announce(move.target.where);
+    } else {
+      announce(move.several ? 'Drop them on a folder.' : 'Not over a folder.');
+    }
   }
 
   /**
@@ -604,6 +633,11 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
     let top = move.mouse
       ? move.y + PILL_MOUSE_Y
       : move.y - height - PILL_FINGER_GAP;
+    // Over the strip it would hide the chips the pointer is choosing
+    // from: under the strip instead, below a finger too.
+    if (isOnStrip(move)) {
+      top = move.strip!.getBoundingClientRect().bottom + PILL_FINGER_GAP;
+    }
     left = Math.min(
       Math.max(left, PILL_MARGIN),
       window.innerWidth - width - PILL_MARGIN,
@@ -684,9 +718,10 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
   function trackPointer() {
     if (move!.filing) {
       aim(move!, aimAt(move!));
-      if (move!.several || move!.target) {
+      if (move!.several || move!.target || isOnStrip(move!)) {
         // Into a folder only: the gap stays, the row waits in it, and the
-        // pill follows the pointer.
+        // pill follows the pointer. On the strip, whose rows are out of
+        // sight, the gap stays too.
         const offset = layoutMove(move!);
         move!.row.style.transform = offset ? `translateY(${offset}px)` : '';
         placePill(move!);
@@ -724,10 +759,8 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
     // pointer on its way to a chip leaves the page where it is.
     const strip = move.strip?.getBoundingClientRect();
     const onStrip =
-      strip !== undefined &&
-      move.x >= strip.left &&
-      move.x <= strip.right &&
-      move.y <= strip.bottom;
+      isOnStrip(move) ||
+      (strip !== undefined && strip.height > 0 && move.y < strip.top);
     const edge = (strip && strip.height ? strip.bottom : 0) + DRAG_EDGE_PX;
     if (move.y < edge && !onStrip) {
       window.scrollBy(0, -DRAG_SCROLL_PX);
@@ -767,17 +800,20 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
       }
       move = null;
       hooks.drop(ids, target.drop);
+      hooks.idle();
       return;
     }
     // Other folder… asks where once the rows are home; several pages
     // dropped between rows stay where they were (F-17).
     if (target || several) done.to = done.from;
+    if (!target && several) announce('Not moved.');
     settleMove(done, () => {
       move = null;
       if (target) hooks.drop(ids, target.drop);
       else if (from !== to && !several) {
         void hooks.commit(moveRequest(order, from, to));
       }
+      hooks.idle();
     });
   }
 
@@ -792,6 +828,7 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
     move.to = move.from;
     settleMove(move, () => {
       move = null;
+      hooks.idle();
     });
   }
 

@@ -487,3 +487,42 @@ test('a drop that fails brings the rows back', async () => {
     labels(pfp).includes('Loose B'));
   assert.equal(await folderOfTitle(pfp, 'Loose B'), null);
 });
+
+test('on the strip only its chips take a drop: a folder\'s row scrolled ' +
+    'under it is out of sight', async () => {
+  const pfp = await openList(SAMPLE);
+  lift(pfp, 'Loose C');
+  moveTo(pfp, 400, yOf(pfp, '[Art]'));
+  assert.deepEqual(marked(pfp, 'pfp-drop-target'), ['[Art]']);
+  // The page scrolls up 110px: [Art] (at 140) stands at 30, under the
+  // strip (8 to 52).
+  Object.defineProperty(pfp.window, 'scrollY',
+      {value: 110, configurable: true});
+  moveTo(pfp, 850, 45);
+  assert.deepEqual(marked(pfp, 'pfp-drop-target'), [],
+      'the strip\'s empty end over [Art]\'s middle');
+  assert.equal(pill(pfp).hidden, true);
+  assert.equal(pfp.$('.pfp-live').textContent, 'Not over a folder.');
+  drop(pfp, 850, 45);
+  await settle(5);
+  assert.equal(await folderOfTitle(pfp, 'Loose C'), null);
+  assert.doesNotMatch(toast(pfp), /Moved/);
+  assert.deepEqual(labels(pfp),
+      ['Loose A', '[Art]', 'Loose B', 'Loose C', '[Tag gardening]'],
+      'and it stays in its place');
+});
+
+test('the list read again during a drag is drawn once the drag ends',
+    async () => {
+      const pfp = await openList(SAMPLE);
+      lift(pfp, 'Loose B', yOf(pfp, 'Loose B') + 5);
+      await pfp.probe('savePage')(1,
+          {url: `${SITE}/posts?tags=new`, title: 'Saved meanwhile'});
+      pfp.probe('notifyPagesChanged')();
+      await settle(5);
+      assert.ok(!labels(pfp).includes('Saved meanwhile'),
+          'not under the pointer');
+      pfp.document.dispatchEvent(new pfp.window.KeyboardEvent('keydown',
+          {key: 'Escape', bubbles: true}));
+      await waitFor(() => labels(pfp).includes('Saved meanwhile'));
+    });

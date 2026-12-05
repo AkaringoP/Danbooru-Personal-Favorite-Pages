@@ -264,13 +264,20 @@ test('a phone shows Move… and Remove, with Export selected… and Clear ' +
  */
 function layOutCards(pfp) {
   const {HTMLElement, DOMRect} = pfp.window;
+  // `pfp.shift` moves the table, as a line above it showing or going does.
+  pfp.shift = 0;
   HTMLElement.prototype.getBoundingClientRect = function() {
     if (this.matches('tbody > tr.pfp-row')) {
       const i = [...this.parentNode.children].indexOf(this);
-      return new DOMRect(0, 100 + 60 * i, 360, 60);
+      return new DOMRect(0, 100 + pfp.shift + 60 * i, 360, 60);
     }
+    if (this.matches('tbody')) return new DOMRect(0, 100 + pfp.shift, 360, 0);
     return new DOMRect(0, 0, 0, 0);
   };
+  // The round mark under a point, as a browser finds it.
+  pfp.document.elementFromPoint = (x, y) => rowsOf(pfp)
+      .find((row, i) => y >= 100 + 60 * i && y < 160 + 60 * i)
+      ?.querySelector('.pfp-select-box') ?? null;
 }
 
 const markOf = (pfp, label) =>
@@ -352,6 +359,43 @@ test('a tap on a mark ticks one row; with nothing ticked, or with a mouse, ' +
   assert.deepEqual(ticked(pfp), ['Page 1'], 'a mouse has Shift+click');
   pointer(pfp, 'pointerup', pfp.document);
 });
+
+test('a slide follows the rows when the table moves under the finger',
+    async () => {
+      const pfp = await openList(SIX, {phone: true});
+      layOutCards(pfp);
+      clickTick(pfp, 'Page 0');
+      pointer(pfp, 'pointerdown', markOf(pfp, 'Page 2'),
+          {pointerType: 'touch', clientX: 22, clientY: cardY(pfp, 'Page 2')});
+      pointer(pfp, 'pointermove', pfp.document,
+          {pointerType: 'touch', clientX: 22, clientY: cardY(pfp, 'Page 2') + 15});
+      // A line above the table goes (Select all N): the cards move up 34px.
+      pfp.shift = -34;
+      pointer(pfp, 'pointermove', pfp.document,
+          {pointerType: 'touch', clientX: 22, clientY: 100 - 34 + 60 * 4 + 10});
+      assert.deepEqual(ticked(pfp), ['Page 0', 'Page 2', 'Page 3', 'Page 4'],
+          'the top of Page 4\'s card is Page 4');
+      pointer(pfp, 'pointerup', pfp.document, {pointerType: 'touch'});
+    });
+
+test('the list read again during a slide is drawn once the finger lifts',
+    async () => {
+      const pfp = await openList(SIX, {phone: true});
+      layOutCards(pfp);
+      clickTick(pfp, 'Page 0');
+      slide(pfp, 'Page 1', 'Page 2', {lift: false});
+      const row = rowOf(pfp, 'Page 1');
+      await pfp.probe('savePage')(1, {url: `${SITE}/posts?tags=new`,
+        title: 'Saved meanwhile'});
+      pfp.probe('notifyPagesChanged')();
+      await settle(5);
+      assert.equal(rowOf(pfp, 'Page 1'), row, 'the rows stay under the finger');
+      assert.ok(!labels(pfp).includes('Saved meanwhile'));
+      pointer(pfp, 'pointerup', pfp.document, {pointerType: 'touch',
+        clientX: 22, clientY: cardY(pfp, 'Page 2')});
+      await waitFor(() => labels(pfp).includes('Saved meanwhile'));
+      assert.deepEqual(ticked(pfp), ['Page 0', 'Page 1', 'Page 2']);
+    });
 
 test('a PC has no slide', async () => {
   const pfp = await openList(SIX);

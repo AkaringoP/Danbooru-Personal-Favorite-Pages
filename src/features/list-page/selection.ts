@@ -42,13 +42,20 @@ export interface Selection {
   carried(id: string): string[];
   /** Unticks every page. */
   clear(): void;
+  /** Whether a finger slides along the marks (slide.ts): no redraw. */
+  isSliding(): boolean;
+  /** Closes the menu of the bulk actions (⋯ on a phone). */
+  closeMenu(): void;
 }
 
 /**
  * @param state
  * @return The selection's elements and handles.
  */
-export function createSelection(state: ListState): Selection {
+export function createSelection(
+  state: ListState,
+  {slideEnded}: {slideEnded: () => void},
+): Selection {
   /**
    * Ids of the rows ticked for removal: rows on view, or every match
    * once "Select all N" is pressed, which the line above the table then
@@ -75,10 +82,11 @@ export function createSelection(state: ListState): Selection {
   let shiftHeld = false;
 
   // A phone's slide along the round marks (F-19 a).
-  const slideOn = createSlide(state, {
+  const slide = createSlide(state, {
     active: () => selected.size > 0,
     isTicked: id => selected.has(id),
     set: setTicks,
+    ended: slideEnded,
   });
 
   // Only the box itself selects: the line around it (the phone's "Select
@@ -296,7 +304,7 @@ export function createSelection(state: ListState): Selection {
       },
     });
     const box = makeSelectBox(tick);
-    slideOn(box, page.id);
+    slide.attach(box, page.id);
     return box;
   }
 
@@ -364,6 +372,7 @@ export function createSelection(state: ListState): Selection {
       ? countText
       : `${count} / ${allMatching ? matchIds.length : rows.length}`;
     bulkActions.hidden = count === 0;
+    if (count === 0) moreMenu.close();
     summary.classList.toggle('pfp-has-selection', count > 0);
     // The round marks take a finger's slide (slide.ts).
     state.content.classList.toggle('pfp-selecting', count > 0);
@@ -473,6 +482,8 @@ export function createSelection(state: ListState): Selection {
     banner: selectBanner,
     setMatches,
     makeTick,
+    isSliding: () => slide.isSliding(),
+    closeMenu: () => moreMenu.close(),
     sync: updateSelection,
     carried: id =>
       selected.has(id) && selected.size > 1 ? selectedInOrder() : [id],

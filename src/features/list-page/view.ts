@@ -145,12 +145,15 @@ export function createListView(
   actions: readonly PageAction[] = [],
 ): ListView {
   const state = createListState(user);
-  const selection = createSelection(state);
+  const selection = createSelection(state, {slideEnded: renderIfHeld});
   const drag = createRowDrag(state, {
     commit: commitMove,
     carried: id => selection.carried(id),
     drop: (ids, target) => void dropPages(ids, target),
+    idle: renderIfHeld,
   });
+  /** A redraw held back while a row was dragged or a finger slid. */
+  let renderHeld = false;
   const rowMenu = createRowMenu();
 
   const sortSelect = makeElement(
@@ -426,7 +429,7 @@ export function createListView(
   function goToFolder(folderId: string | null) {
     showFolder(folderId, 1);
     history.pushState(null, '', folderHref(folderId));
-    if (!drag.isMoving()) render();
+    renderWhenFree();
     window.scrollTo(0, 0);
     // Where the keyboard and a screen reader start again.
     heading.focus({preventScroll: true});
@@ -453,14 +456,14 @@ export function createListView(
     const folderId = folderFromUrl();
     if (folderId !== state.folderId) {
       showFolder(folderId, next);
-      if (!drag.isMoving()) render();
+      renderWhenFree();
       return;
     }
     // Back from the phone drawer's own history entry (Resolved 46) keeps
     // the address, and the list as it is.
     if (next === state.pageNumber) return;
     state.pageNumber = next;
-    if (!drag.isMoving()) render();
+    renderWhenFree();
   }
 
   /** The q key: straight to typing a filter, caret at the end. */
@@ -519,7 +522,25 @@ export function createListView(
       return;
     }
     state.loaded = true;
-    if (!drag.isMoving()) render();
+    renderWhenFree();
+  }
+
+  /**
+   * Redraws now, or once the drag or the slide under way ends: rows
+   * replaced under a pointer lose it (Firefox for Android), and a drag
+   * measured them.
+   */
+  function renderWhenFree() {
+    if (drag.isMoving() || selection.isSliding()) {
+      renderHeld = true;
+      return;
+    }
+    render();
+  }
+
+  /** The redraw held back, once nothing holds it (a move commits first). */
+  function renderIfHeld() {
+    if (renderHeld && !state.committing) renderWhenFree();
   }
 
   /**
@@ -651,6 +672,7 @@ export function createListView(
   }
 
   function render() {
+    renderHeld = false;
     // The rows it belongs to are about to be replaced.
     rowMenu.close();
     // A folder gone meanwhile (removed here or elsewhere): the one a sync
@@ -1519,7 +1541,10 @@ export function createListView(
     read: () => ({pages: state.pages, states: state.pageStates}),
     focusFilter,
     showPageFromUrl,
-    closeMenu: rowMenu.close,
+    closeMenu: options => {
+      rowMenu.close(options);
+      selection.closeMenu();
+    },
     showNotes,
   };
 }

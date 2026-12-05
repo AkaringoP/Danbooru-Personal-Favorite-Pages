@@ -23,6 +23,16 @@ export interface SlideHooks {
    * @param last The row the finger is at.
    */
   set(ticks: ReadonlyMap<string, boolean>, last: string): void;
+  /** A slide has ended: a redraw held back meanwhile may run. */
+  ended(): void;
+}
+
+/** The slide on a list's round marks. */
+export interface ListSlide {
+  /** Puts the slide on a row's round mark. */
+  attach(box: HTMLElement, id: string): void;
+  /** Whether a finger is sliding: no redraw meanwhile. */
+  isSliding(): boolean;
 }
 
 /** A finger on a round mark (see createSlide). */
@@ -37,8 +47,13 @@ interface Slide {
   started: boolean;
   /** What the rows it passes become: the first row's state after a tap. */
   to: boolean;
-  /** The rows on view, where they stand in the page, and as they were. */
+  /**
+   * The rows on view, where they stand in their table body, and as they
+   * were. Measured from the body, which a line above the table showing or
+   * going (Select all N) moves while the finger slides.
+   */
   slots: Array<{id: string; top: number; ticked: boolean}>;
+  body: HTMLElement | null;
   from: number;
   frame: number;
 }
@@ -54,18 +69,17 @@ interface Slide {
  * when the finger lands. The rows change in place, never redrawn (Firefox
  * for Android loses a pointer whose element is replaced); the rows under
  * the finger are found from where they stand, as a touch pointer stays
- * with the element it landed on.
+ * with the element it landed on; the list is not redrawn under it
+ * (isSliding).
  * @param state
  * @param hooks
- * @return Puts the slide on a row's round mark.
  */
-export function createSlide(
-  state: ListState,
-  hooks: SlideHooks,
-): (box: HTMLElement, id: string) => void {
+export function createSlide(state: ListState, hooks: SlideHooks): ListSlide {
   let slide: Slide | null = null;
 
   function onDown(event: PointerEvent, id: string) {
+    // A slide whose finger was lost (no pointerup came) gives way.
+    if (slide && slide.pointerId !== event.pointerId) stop();
     if (
       slide ||
       event.pointerType === 'mouse' ||
@@ -83,6 +97,7 @@ export function createSlide(
       started: false,
       to: false,
       slots: [],
+      body: null,
       from: 0,
       frame: 0,
     };
@@ -106,9 +121,12 @@ export function createSlide(
    * @return Whether the slide could start: its row is still on view.
    */
   function begin(current: Slide): boolean {
-    current.slots = pageRows(state).map(row => ({
+    const rows = pageRows(state);
+    current.body = rows[0]?.parentElement ?? null;
+    const base = current.body?.getBoundingClientRect().top ?? 0;
+    current.slots = rows.map(row => ({
       id: row.dataset.id!,
-      top: row.getBoundingClientRect().top + window.scrollY,
+      top: row.getBoundingClientRect().top - base,
       ticked: hooks.isTicked(row.dataset.id!),
     }));
     current.from = current.slots.findIndex(slot => slot.id === current.startId);
@@ -128,7 +146,7 @@ export function createSlide(
    * @param current
    */
   function apply(current: Slide) {
-    const y = current.y + window.scrollY;
+    const y = current.y - (current.body?.getBoundingClientRect().top ?? 0);
     let at = 0;
     current.slots.forEach((slot, i) => {
       if (slot.top <= y) at = i;
@@ -160,10 +178,21 @@ export function createSlide(
 
   function onEnd(event: PointerEvent) {
     if (!slide || event.pointerId !== slide.pointerId) return;
-    // The browser may still click the tick the finger left: the slide
-    // has set it already.
-    if (slide.started) ignoreNextTickClick();
+    // The browser may still click the tick under the finger, where it
+    // landed or where it was lifted: the slide has set it already.
+    if (slide.started) {
+      const at = document
+        .elementFromPoint?.(event.clientX, event.clientY)
+        ?.closest<HTMLElement>('.pfp-select-box');
+      const startId = slide.startId;
+      const start = pageRows(state)
+        .find(row => row.dataset.id === startId)
+        ?.querySelector<HTMLElement>('.pfp-select-box');
+      ignoreNextTickClick([start, at]);
+    }
+    const ended = slide.started;
     stop();
+    if (ended) hooks.ended();
   }
 
   function stop() {
@@ -175,20 +204,30 @@ export function createSlide(
     document.removeEventListener('pointercancel', onEnd);
   }
 
-  return (box, id) => {
-    box.addEventListener('pointerdown', event => onDown(event, id));
+  return {
+    attach: (box, id) => {
+      box.addEventListener('pointerdown', event => onDown(event, id));
+    },
+    isSliding: () => slide !== null && slide.started,
   };
 }
 
-/** Swallows a click on a tick that comes right after a slide. */
-function ignoreNextTickClick() {
+/**
+ * Swallows a click that comes right after a slide on the ticks the finger
+ * landed or was lifted on; a tap on any other tick ticks it.
+ * @param boxes
+ */
+function ignoreNextTickClick(
+  boxes: ReadonlyArray<HTMLElement | null | undefined>,
+) {
   const listening = new AbortController();
   document.addEventListener(
     'click',
     event => {
-      if (!(event.target as Element | null)?.closest?.('.pfp-select-box')) {
-        return;
-      }
+      const box = (event.target as Element | null)?.closest?.(
+        '.pfp-select-box',
+      );
+      if (!box || !boxes.includes(box as HTMLElement)) return;
       event.preventDefault();
       event.stopPropagation();
       listening.abort();
