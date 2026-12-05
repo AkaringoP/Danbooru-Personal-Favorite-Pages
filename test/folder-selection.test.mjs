@@ -242,16 +242,15 @@ function pickKind(pfp, label) {
       .find((item) => item.textContent === label).click();
 }
 
-test('the ▾ by the select-all box picks all, pages only, folders only or ' +
-    'none, where folders and pages share the rows (user request, ' +
-    '2026-12-05)', async () => {
+test('the ▾ by the select-all box picks pages only or folders only, ' +
+    'where folders and pages share the rows (user request, 2026-12-05)',
+async () => {
   const pfp = await openList(SAMPLE);
   const kind = pfp.$('.pfp-select-kind');
   assert.equal(kind.hidden, false);
   kind.click();
   assert.deepEqual(pfp.$$('.pfp-menu .pfp-menu-item').map((item) =>
-    item.textContent + (item.disabled ? ' (off)' : '')),
-  ['All', 'Pages only', 'Folders only', 'None (off)']);
+    item.textContent), ['Pages only', 'Folders only']);
   kind.click();
   assert.equal(pfp.$('.pfp-menu'), null, 'a second press closes it');
 
@@ -270,9 +269,10 @@ test('the ▾ by the select-all box picks all, pages only, folders only or ' +
   clickTick(pfp, 'Loose B');
   pickKind(pfp, 'Folders only');
   assert.deepEqual(ticked(pfp), ['[Art]', '[Tag gardening]']);
-  pickKind(pfp, 'All');
+  // The box from an indeterminate state ticks every row, then none.
+  pfp.$('.pfp-select-all').click();
   assert.equal(ticked(pfp).length, 5);
-  pickKind(pfp, 'None');
+  pfp.$('.pfp-select-all').click();
   assert.deepEqual(ticked(pfp), []);
   assert.equal(pfp.$('.pfp-bulk-actions').hidden, true);
 

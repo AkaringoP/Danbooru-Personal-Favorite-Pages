@@ -127,7 +127,7 @@ export function createSelection(
     {
       type: 'button',
       className: 'pfp-icon-button pfp-select-kind',
-      title: 'Select all, pages only or folders only',
+      title: 'Select pages only or folders only',
       'aria-label': 'Select…',
       'aria-haspopup': 'menu',
       'aria-expanded': 'false',
@@ -142,11 +142,10 @@ export function createSelection(
               run();
             },
           });
+          // All and None are the box's own (user decision, 2026-12-05).
           return [
-            item('All', true, () => selectKind('all')),
             item('Pages only', true, () => selectKind('pages')),
             item('Folders only', true, () => selectKind('folders')),
-            item('None', selected.size > 0, clear),
           ];
         }),
     },

@@ -132,9 +132,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-/** How many titles a folder's option shows under its name; CSS cuts it. */
-const FOLDER_PREVIEW_TITLES = 8;
-
 /** For pagehide and bfcache restores: never touches the history. */
 export function closePopover(): void {
   if (overlays.popoverClose) overlays.popoverClose({leaveHistory: true});
@@ -991,8 +988,9 @@ function renderPopover(
 
   /**
    * A folder at the top: its name, how many pages it holds and how many
-   * of them show NEW or need a look, and under them the first titles in
-   * it (F.6; mock-up 13). Enter, → or a click goes into it.
+   * of them show NEW or need a look (F.6; mock-up 13; the titles in it
+   * under them went, user request, 2026-12-05). Enter, → or a click goes
+   * into it.
    * @param entry
    * @param index
    */
@@ -1055,15 +1053,6 @@ function renderPopover(
           makeIcon('next'),
           pinSlot(isPinned(folder)),
         ]),
-        inside.length
-          ? makeElement('span', {
-              className: 'pfp-option-url pfp-option-preview',
-              text: inside
-                .slice(0, FOLDER_PREVIEW_TITLES)
-                .map(page => page.title)
-                .join(', '),
-            })
-          : null,
       ],
     );
   }

@@ -130,12 +130,11 @@ test('the top lists the folders among the pages in one order, each with ' +
       '2 pages');
   assert.ok(art.querySelector('.pfp-icon-folder'));
   assert.ok(art.querySelector('.pfp-icon-next'));
-  assert.equal(art.querySelector('.pfp-option-preview').textContent,
-      'Artist one, Topic nine');
+  // No titles under the name (user request, 2026-12-05).
+  assert.equal(art.querySelector('.pfp-option-url'), null);
   const tags = optionsOf(pfp)[3];
   assert.equal(tags.querySelector('.pfp-option-count').textContent,
       '0 pages');
-  assert.equal(tags.querySelector('.pfp-option-preview'), null);
   assert.equal(path(pfp).hidden, true);
   assert.equal(filter(pfp).placeholder, 'Filter by title, memo or URL');
   assert.deepEqual(hints(pfp), [
