@@ -57,6 +57,29 @@ export function listAllFolders(userId: UserId): Promise<FolderRecord[]> {
 }
 
 /**
+ * How many saved pages a removal of the folder would take now, read when
+ * it is asked about rather than when its row was drawn (final review
+ * FR16).
+ * @param userId
+ * @param id
+ * @return The count; throws FOLDER_GONE_ERROR when the folder is not live.
+ */
+export function countFolderPages(userId: UserId, id: string): Promise<number> {
+  return withStores(
+    [STORE_PAGES, STORE_FOLDERS],
+    'readonly',
+    async (store, folders) => {
+      const all = await getFoldersForUser(folders, userId);
+      liveFolder(all, id);
+      const resolve = folderResolver(byId(all));
+      return (await getAllForUser(store, userId)).filter(
+        page => isActive(page) && resolve(page.folderId) === id,
+      ).length;
+    },
+  );
+}
+
+/**
  * @param folders The account's folders.
  * @param value A name as typed.
  * @param except The folder being renamed, whose own name does not count.

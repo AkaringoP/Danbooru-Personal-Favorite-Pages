@@ -88,6 +88,9 @@ import {
 } from './state';
 import type {ListEntry} from './state';
 
+/** A folder row's counts of the pages in it. */
+type FolderTally = {pages: number; fresh: number; stale: number};
+
 /**
  * @param ms
  * @return A <time> showing the date, full time on hover.
@@ -279,25 +282,29 @@ export function createListView(
   /**
    * The rows in the order shown, before the filter, kept until the list,
    * the order or the part on view changes: sorting 10,000 pages on every
-   * key of the filter was most of its cost (final review R36).
+   * key of the filter was most of its cost (final review R36). One for
+   * the part on view and one across folders, so the first key of a
+   * filter and clearing it sort nothing again; with no folder the two are
+   * the same rows, and share one (final review FR19).
    */
-  let sorted: {
+  const sorted: Array<{
     pages: readonly ActiveRecord[];
     folders: ReadonlyMap<string, unknown>;
     key: string;
     list: ListEntry[];
-  } | null = null;
-  const sortedEntries = (across: boolean): ListEntry[] => {
+  } | null> = [null, null];
+  const sortedEntries = (wanted: boolean): ListEntry[] => {
     const {pages, folders, mode, dir} = state;
-    const key = [mode, dir, state.folderId, state.unfiledOnly, across].join();
-    if (
-      sorted?.pages !== pages ||
-      sorted.folders !== folders ||
-      sorted.key !== key
-    ) {
-      sorted = {pages, folders, key, list: arrange(across)};
+    const across = wanted && state.liveFolders.length > 0;
+    const key = [mode, dir, state.folderId, state.unfiledOnly].join();
+    const slot = Number(across);
+    const kept = sorted[slot];
+    if (kept?.pages === pages && kept.folders === folders && kept.key === key) {
+      return kept.list;
     }
-    return sorted.list;
+    const list = arrange(across);
+    sorted[slot] = {pages, folders, key, list};
+    return list;
   };
   /** Pages whose watch is being turned on or off. */
   const watchBusy = new Set<string>();
@@ -596,7 +603,10 @@ export function createListView(
         'aria-hidden': 'true',
         text: '›',
       }),
-      makeElement('span', {className: 'pfp-path-folder'}, [
+      // Read as "Favorite Pages, folder Art" (final review FR25: the
+      // heading's name ran the two together).
+      makeElement('span', {className: 'pfp-live', text: ', folder '}),
+      makeElement('span', {className: 'pfp-path-folder', dir: 'auto'}, [
         // The icon keeps to the name's first character, so it never ends a
         // line alone; the rest of the name breaks as text does, a name in
         // a script without spaces too.
@@ -627,6 +637,18 @@ export function createListView(
     }
     event.preventDefault();
     goToFolder(folderId);
+  }
+
+  /**
+   * @param query What is typed in the filter.
+   * @return The live folders whose names hold it, letter case aside, in
+   *     the order picked.
+   */
+  function foldersNamed(query: string): ActiveFolder[] {
+    const needle = query.trim().toLowerCase();
+    return sortFolders(state.liveFolders, state.mode, state.dir).filter(
+      folder => folder.name.toLowerCase().includes(needle),
+    );
   }
 
   /**
@@ -666,7 +688,12 @@ export function createListView(
         : state.unfiledOnly
           ? ', in no folder'
           : ', in all folders';
-      return of(state.pages.length) + where;
+      const named = matches.length - found;
+      return (
+        (named ? `${countOf(named, 'folder')}, ` : '') +
+        of(state.pages.length) +
+        where
+      );
     }
     if (state.unfiledOnly) return `${of(state.pages.length)}, in no folder`;
     return folders
@@ -687,6 +714,12 @@ export function createListView(
       history.replaceState(history.state, '', folderHref(live));
       if (live === null) showToast('That folder is not there any more.');
     }
+    // The last folder gone (removed here or elsewhere): the Unfiled chip
+    // hides, so its filter goes with it (final review FR26).
+    if (state.loaded && state.unfiledOnly && !state.liveFolders.length) {
+      state.unfiledOnly = false;
+      unfiledBox.checked = false;
+    }
     const folder = currentFolder(state);
     showHeading(folder);
     const draggable = canMoveRows(state);
@@ -698,12 +731,29 @@ export function createListView(
     );
     const across = state.folderId === null && filtering;
     const arranged = sortedEntries(across);
-    const matches = filtering
-      ? filterPages(arranged as ActiveRecord[], state.query).filter(
-          page =>
-            (!state.staleOnly || isStale(page)) &&
-            (!state.newOnly || isNew(page)),
-        )
+    // A filter of text alone at the top finds folders by name too, before
+    // the pages, as the panel's does (final review FR10, user decision
+    // 2026-12-05); not with a chip on, which only pages answer.
+    const named =
+      across &&
+      state.query.trim() &&
+      !state.staleOnly &&
+      !state.newOnly &&
+      !state.unfiledOnly
+        ? foldersNamed(state.query)
+        : [];
+    const matches: ListEntry[] = filtering
+      ? [
+          ...named,
+          ...filterPages(
+            arranged.filter(entry => !isFolderEntry(entry)) as ActiveRecord[],
+            state.query,
+          ).filter(
+            page =>
+              (!state.staleOnly || isStale(page)) &&
+              (!state.newOnly || isNew(page)),
+          ),
+        ]
       : arranged;
     // The chips count what they would show from here.
     const scope = folder ? layerPages(state) : state.pages;
@@ -769,12 +819,19 @@ export function createListView(
       selection.sync();
       return;
     }
+    const tallies = shown.some(isFolderEntry)
+      ? folderTallies()
+      : new Map<string, FolderTally>();
     const tbody = makeElement(
       'tbody',
       {},
       shown.map(entry =>
         isFolderEntry(entry)
-          ? makeFolderRow(entry, draggable)
+          ? makeFolderRow(
+              entry,
+              draggable,
+              tallies.get(entry.id) ?? {pages: 0, fresh: 0, stale: 0},
+            )
           : makeRow(entry, draggable, across),
       ),
     );
@@ -887,6 +944,7 @@ export function createListView(
                 'a',
                 {
                   className: 'pfp-row-folder',
+                  dir: 'auto',
                   href: folderHref(folder.id),
                   title: `In the folder ${folder.name}`,
                   onclick: (event: MouseEvent) =>
@@ -1012,19 +1070,41 @@ export function createListView(
   }
 
   /**
+   * What each folder's row counts, in one pass over the pages (final
+   * review FR3: three passes a row took 62 ms for 100 rows).
+   * @return By folder id; a folder with no page in it is left out.
+   */
+  function folderTallies(): Map<string, FolderTally> {
+    const tallies = new Map<string, FolderTally>();
+    for (const page of state.pages) {
+      const id = folderOfPage(state, page);
+      if (id === null) continue;
+      let tally = tallies.get(id);
+      if (!tally) {
+        tally = {pages: 0, fresh: 0, stale: 0};
+        tallies.set(id, tally);
+      }
+      tally.pages++;
+      if (hasNews(state, page)) tally.fresh++;
+      if (statusOf(state, page.id).stale) tally.stale++;
+    }
+    return tallies;
+  }
+
+  /**
    * A folder's row at the top of the list (F-5): its name, which opens
    * it, how many pages it holds and how many of them show NEW or need a
    * look; its pin, its type and when it was made. No tick: a folder is not
    * selected, its pages are, from inside it (F-16).
    * @param folder
    * @param draggable
+   * @param tally Its pages, as folderTallies counts them.
    */
-  function makeFolderRow(folder: ActiveFolder, draggable: boolean) {
-    const pages = state.pages.filter(
-      page => folderOfPage(state, page) === folder.id,
-    );
-    const fresh = pages.filter(page => hasNews(state, page)).length;
-    const stale = pages.filter(page => statusOf(state, page.id).stale).length;
+  function makeFolderRow(
+    folder: ActiveFolder,
+    draggable: boolean,
+    {pages, fresh, stale}: FolderTally,
+  ) {
     const row = makeElement('tr', {
       className: [
         'pfp-row',
@@ -1038,7 +1118,7 @@ export function createListView(
       onclick: () => {},
     });
     const counts = [
-      countOf(pages.length, 'page'),
+      countOf(pages, 'page'),
       fresh
         ? makeElement('span', {
             className: 'pfp-status pfp-status-new',
@@ -1065,7 +1145,12 @@ export function createListView(
             title: folder.name,
             onclick: (event: MouseEvent) => followInPage(event, folder.id),
           },
-          [makeIcon('folder'), makeElement('span', {text: folder.name})],
+          [
+            makeIcon('folder'),
+            // Its own direction: a right-to-left name is cut at its end,
+            // not its start (final review FR29).
+            makeElement('span', {dir: 'auto', text: folder.name}),
+          ],
         ),
         makeElement('span', {className: 'pfp-folder-count'}, counts),
       ]),
@@ -1101,7 +1186,12 @@ export function createListView(
             className: 'pfp-icon-button pfp-edit',
             title: 'Rename',
             'aria-label': `Rename the folder "${folder.name}"`,
-            onclick: () => void renameFolderAsked(user.id, folder),
+            onclick: () => {
+              const place = rowPlace(folder.id);
+              void renameFolderAsked(user.id, folder).then(() =>
+                refocusRow(folder.id, place, '.pfp-edit'),
+              );
+            },
           },
           [makeIcon('edit')],
         ),
@@ -1112,8 +1202,7 @@ export function createListView(
             className: 'pfp-icon-button pfp-remove',
             title: 'Remove',
             'aria-label': `Remove the folder "${folder.name}"`,
-            onclick: () =>
-              void removeFolderAsked(user.id, folder, pages.length),
+            onclick: () => void removeFolderAsked(user.id, folder),
           },
           [makeIcon('remove')],
         ),
@@ -1407,6 +1496,7 @@ export function createListView(
       label: 'Move to folder…',
       enabled: true,
       run: () => {
+        const place = rowPlace(page.id);
         rowMenu.close({restoreFocus: true});
         void moveToFolder({
           userId: user.id,
@@ -1414,7 +1504,7 @@ export function createListView(
           folders: [...state.folders.values()],
           from: folderOfPage(state, page),
           what: page.title,
-        });
+        }).then(() => refocusRow(page.id, place, '.pfp-row-menu-button'));
       },
     };
     const moves = canMoveRows(state) ? moveActions(state, id, sendRow) : [];
@@ -1437,17 +1527,17 @@ export function createListView(
     if (drag.isMoving() || state.committing) return [];
     const folder = state.liveFolders.find(each => each.id === id);
     if (!folder) return [];
-    const held = state.pages.filter(
-      page => folderOfPage(state, page) === id,
-    ).length;
     const rowActions = isMobileLayout()
       ? [
           {
             label: 'Rename',
             enabled: true,
             run: () => {
+              const place = rowPlace(folder.id);
               rowMenu.close({restoreFocus: true});
-              void renameFolderAsked(user.id, folder);
+              void renameFolderAsked(user.id, folder).then(() =>
+                refocusRow(folder.id, place, '.pfp-row-menu-button'),
+              );
             },
           },
           {
@@ -1455,7 +1545,7 @@ export function createListView(
             enabled: true,
             run: () => {
               rowMenu.close({restoreFocus: true});
-              void removeFolderAsked(user.id, folder, held);
+              void removeFolderAsked(user.id, folder);
             },
           },
         ]
@@ -1513,6 +1603,36 @@ export function createListView(
         ? [answer('Remove', () => removeAliased(user.id, aliased))]
         : []),
     ];
+  }
+
+  /**
+   * @param id A row's page or folder id.
+   * @return Its place among the rows on view; -1 when not there.
+   */
+  function rowPlace(id: string): number {
+    return tableRows(state).findIndex(each => each.dataset.id === id);
+  }
+
+  /**
+   * After a window a row opened has closed and the list was drawn again,
+   * the keyboard goes back to that row's button, or to the row in its
+   * place when it left this page; the button it came from was replaced
+   * with the row (final review FR25: the focus fell to the page). Only
+   * when nothing else took the focus meanwhile.
+   * @param id
+   * @param place Its place among the rows when the window opened.
+   * @param button Which of the row's buttons.
+   */
+  async function refocusRow(id: string, place: number, button: string) {
+    await reloading;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    const rows = tableRows(state);
+    const row =
+      rows.find(each => each.dataset.id === id) ??
+      (place < 0 ? undefined : rows[Math.min(place, rows.length - 1)]);
+    const target = row?.querySelector<HTMLElement>(button);
+    target?.focus({preventScroll: true});
   }
 
   /**

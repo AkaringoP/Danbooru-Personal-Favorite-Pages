@@ -6,6 +6,7 @@ import {
   FOLDER_GONE_ERROR,
   FOLDER_LIMIT,
   FOLDER_NAME_MAX,
+  FOLDER_PICK_FILTER_FROM,
   LOG_PREFIX,
 } from '../config';
 import {
@@ -18,6 +19,7 @@ import {
 import type {UserId} from '../model/user';
 import {notifyPagesChanged} from '../registry';
 import {
+  countFolderPages,
   type FolderRemoval,
   type MoveTarget,
   movePages,
@@ -29,7 +31,7 @@ import {
 } from '../storage/folders';
 import {noteRecentFolder} from '../storage/settings';
 import {askToConfirm} from '../ui/confirm';
-import {describeError, makeElement} from '../ui/dom';
+import {describeError, isMobileLayout, makeElement} from '../ui/dom';
 import {makeIcon} from '../ui/icons';
 import {openModal} from '../ui/modal';
 import {countOf} from '../ui/text';
@@ -70,6 +72,9 @@ export function moveToFolder({
     let busy = false;
     let pickedByKey = false;
     const live = foldersInOrder(folders);
+    const nameKeys = new Map(
+      live.map(folder => [folder.id, folderNameKey(folder.name)]),
+    );
     const error = makeElement('p', {
       className: 'pfp-form-error',
       role: 'alert',
@@ -113,6 +118,37 @@ export function moveToFolder({
             : null,
         ],
       );
+    // Many folders: a field that leaves only those whose names hold what
+    // is typed; No folder, New folder… and the folder picked stay (final
+    // review FR4).
+    const findInput =
+      live.length > FOLDER_PICK_FILTER_FROM
+        ? makeElement('input', {
+            type: 'search',
+            name: 'findFolder',
+            className: 'pfp-folder-find',
+            'aria-label': 'Find a folder',
+            placeholder: 'Find a folder',
+            autocomplete: 'off',
+            oninput: () => findFolders(),
+            onkeydown: (event: KeyboardEvent) => {
+              // Enter takes the first folder found, and does not move.
+              if (event.key !== 'Enter' || event.isComposing) return;
+              event.preventDefault();
+              const first = folderRadios().find(found);
+              if (first) {
+                pickedByKey = true;
+                first.checked = true;
+                onPick();
+              }
+            },
+          })
+        : null;
+    const nothingFound = makeElement('p', {
+      className: 'pfp-field-note',
+      text: 'No folder has that name.',
+      hidden: true,
+    });
     const choices = makeElement(
       'div',
       {
@@ -127,7 +163,10 @@ export function moveToFolder({
         ...live.map(folder =>
           choice(
             folder.id,
-            [makeIcon('folder'), makeElement('span', {text: folder.name})],
+            [
+              makeIcon('folder'),
+              makeElement('span', {dir: 'auto', text: folder.name}),
+            ],
             from === folder.id,
           ),
         ),
@@ -145,6 +184,46 @@ export function moveToFolder({
       },
     });
 
+    /** @return The folders' radios, not No folder's or New folder…'s. */
+    function folderRadios(): HTMLInputElement[] {
+      return [
+        ...choices.querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+      ].filter(
+        radio => radio.value !== NO_FOLDER && radio.value !== NEW_FOLDER,
+      );
+    }
+
+    /**
+     * @param radio A folder's.
+     * @return Whether its name holds what is typed in the field.
+     */
+    function found(radio: HTMLInputElement): boolean {
+      const needle = folderNameKey(findInput?.value.trim() ?? '');
+      return !needle || (nameKeys.get(radio.value) ?? '').includes(needle);
+    }
+
+    function findFolders() {
+      let left = 0;
+      for (const radio of folderRadios()) {
+        const match = found(radio);
+        radio.closest('label')!.hidden = !match && !radio.checked;
+        if (match) left++;
+      }
+      // Said also while the folder picked, which stays, is not one found.
+      nothingFound.hidden = left > 0;
+    }
+
+    /**
+     * Brings a line of the window into view above its button row, which
+     * stays at the bottom over what scrolls under it (final review FR4:
+     * the new folder's name, its note and errors opened under it).
+     * @param line
+     */
+    function reveal(line: HTMLElement) {
+      if (line.hidden || typeof line.scrollIntoView !== 'function') return;
+      line.scrollIntoView({block: 'nearest'});
+    }
+
     /** @return The radio picked, if any. */
     function picked(): HTMLInputElement | undefined {
       return [
@@ -155,6 +234,7 @@ export function moveToFolder({
     function setError(message: string) {
       error.textContent = message;
       error.hidden = !message;
+      reveal(error);
     }
 
     function onPick() {
@@ -163,6 +243,7 @@ export function moveToFolder({
       primary.disabled = busy || !picked();
       onNameInput();
       if (naming && !pickedByKey) nameInput.focus();
+      if (naming) reveal(nameField);
     }
 
     function onNameInput() {
@@ -179,6 +260,7 @@ export function moveToFolder({
           `${ids.length === 1 ? 'it goes' : 'they go'} in there.`
         : '';
       note.hidden = !held;
+      reveal(note);
     }
 
     async function send() {
@@ -201,12 +283,12 @@ export function moveToFolder({
       try {
         const move = await movePages(userId, ids, target);
         moved = move.pages.length > 0;
+        if (moved) await noteRecent(userId, move);
+        // The list is read again before whoever opened the window hears
+        // it closed, so it can wait for the rows (final review FR25).
         close?.();
         showMoved(userId, move, ids.length);
-        if (moved) {
-          await noteRecent(userId, move);
-          notifyPagesChanged();
-        }
+        if (moved) notifyPagesChanged();
       } catch (err) {
         console.error(LOG_PREFIX, err);
         // A folder a sync removed while the window was open is not
@@ -224,6 +306,8 @@ export function moveToFolder({
       heading: 'Move to folder',
       body: [
         makeElement('p', {className: 'pfp-move-what', text: what}),
+        findInput,
+        nothingFound,
         choices,
         nameField,
         note,
@@ -231,8 +315,12 @@ export function moveToFolder({
       ],
       buttons: [primary],
       onClose: () => resolve(moved),
+      // The field first where there is one, but not on a phone, where
+      // it would open the keyboard over the list.
       focus:
-        choices.querySelector<HTMLElement>('input:not(:disabled)') ?? undefined,
+        (findInput && !isMobileLayout() ? findInput : null) ??
+        choices.querySelector<HTMLElement>('input:not(:disabled)') ??
+        undefined,
     });
     if (!close) resolve(false);
   });
@@ -305,7 +393,7 @@ function showMoved(userId: UserId, move: PageMove, asked: number): void {
     showToast(
       where === null
         ? `${already} in no folder already.`
-        : `${already} in ${where} already.`,
+        : `${already} in "${where}" already.`,
     );
     return;
   }
@@ -313,7 +401,7 @@ function showMoved(userId: UserId, move: PageMove, asked: number): void {
   const message =
     where === null
       ? `Moved${what} out of ${moved === 1 ? 'its folder' : 'their folders'}.`
-      : `Moved${what} to ${where}.`;
+      : `Moved${what} to "${where}".`;
   showToast(message, {
     action: {label: 'Undo', run: () => void undoMoveShown(userId, move)},
   });
@@ -332,7 +420,8 @@ async function undoMoveShown(userId: UserId, move: PageMove): Promise<void> {
       showToast('Moved back.');
     } else if (back) {
       showToast(
-        `Moved back ${back} of ${countOf(all, 'saved page')}; the others ` +
+        `Moved back ${back.toLocaleString('en')} of ` +
+          `${countOf(all, 'saved page')}; the others ` +
           'changed since they were moved.',
         {long: true},
       );
@@ -402,7 +491,7 @@ export function renameFolderAsked(
         renamed = stored.updatedAt !== folder.updatedAt;
         close?.();
         if (renamed) {
-          showToast(`Renamed to ${stored.name}.`);
+          showToast(`Renamed to "${stored.name}".`);
           notifyPagesChanged();
         }
       } catch (err) {
@@ -436,17 +525,26 @@ export function renameFolderAsked(
 
 /**
  * Remove: asks always, an empty folder too, naming how many pages go with
- * it (F-9), then removes the folder and its pages, with Undo.
+ * it (F-9), counted as it asks (final review FR16: the count of the row
+ * as drawn could be out of date), then removes the folder and its pages,
+ * with Undo.
  * @param userId
  * @param folder
- * @param pages How many live pages are in it.
  * @return Whether it was removed.
  */
 export async function removeFolderAsked(
   userId: UserId,
   folder: ActiveFolder,
-  pages: number,
 ): Promise<boolean> {
+  let pages: number;
+  try {
+    pages = await countFolderPages(userId, folder.id);
+  } catch (err) {
+    console.error(LOG_PREFIX, err);
+    showToast(describeError(err), {error: true});
+    notifyPagesChanged();
+    return false;
+  }
   const {confirmed} = await askToConfirm({
     text: pages
       ? `Remove the folder "${folder.name}" and the ` +
@@ -461,8 +559,9 @@ export async function removeFolderAsked(
     const gone = removal.pages.length;
     showToast(
       gone
-        ? `Removed the folder ${folder.name} and ${countOf(gone, 'saved page')}.`
-        : `Removed the folder ${folder.name}.`,
+        ? `Removed the folder "${folder.name}" and ` +
+            `${countOf(gone, 'saved page')}.`
+        : `Removed the folder "${folder.name}".`,
       {
         action: {
           label: 'Undo',
@@ -496,27 +595,27 @@ async function undoRemovalShown(
     const some =
       back === all
         ? countOf(all, 'saved page')
-        : `${back} of ${countOf(all, 'saved page')}`;
+        : `${back.toLocaleString('en')} of ${countOf(all, 'saved page')}`;
     const rest = back < all ? ' The others changed since.' : '';
     if (folder && folder.id === removal.folder.id) {
       showToast(
         !all
-          ? `Put back the folder ${name}.`
+          ? `Put back the folder "${name}".`
           : back
-            ? `Put back the folder ${name} and ${some}.${rest}`
-            : `Put back the folder ${name}. Its ` +
+            ? `Put back the folder "${name}" and ${some}.${rest}`
+            : `Put back the folder "${name}". Its ` +
               `${countOf(all, 'saved page')} changed since it was removed.`,
         {long: rest !== ''},
       );
     } else if (folder && back) {
       showToast(
-        `A folder named ${folder.name} is there now: put back ${some} ` +
+        `A folder named "${folder.name}" is there now: put back ${some} ` +
           `in it.${rest}`,
         {long: true},
       );
     } else if (full) {
       showToast(
-        `You have ${FOLDER_LIMIT.toLocaleString('en')} folders, so ${name} ` +
+        `You have ${FOLDER_LIMIT.toLocaleString('en')} folders, so "${name}" ` +
           'could not come back: ' +
           (back
             ? `put back ${some}, in no folder.${rest}`

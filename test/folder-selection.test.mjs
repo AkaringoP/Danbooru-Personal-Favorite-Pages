@@ -124,7 +124,7 @@ test('Move to folder… for the selection moves the ticked pages in the ' +
       .closest('label').textContent, 'No folder (Unfiled)(now)');
   pick(pfp, 'Art');
   dialog(pfp).querySelector('.button-primary').click();
-  await waitFor(() => toast(pfp) === 'Moved 2 saved pages to Art.Undo');
+  await waitFor(() => toast(pfp) === 'Moved 2 saved pages to "Art".Undo');
   await waitFor(() => labels(pfp).length === 3);
   assert.deepEqual(labels(pfp), ['[Art]', 'Loose B', '[Tag gardening]']);
   assert.deepEqual(ticked(pfp), []);

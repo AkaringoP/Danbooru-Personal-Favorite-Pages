@@ -10,7 +10,12 @@ import {
   IMPORT_REASONS,
   LOG_PREFIX,
 } from '../../config';
-import {type FolderRecord, isActiveFolder} from '../../model/folder';
+import {
+  byId,
+  type FolderRecord,
+  folderResolver,
+  isActiveFolder,
+} from '../../model/folder';
 import {isActive, PageRecord} from '../../model/record';
 import {toSitePath} from '../../model/url';
 import type {User} from '../../model/user';
@@ -35,7 +40,26 @@ import {
   savedAfter,
   SyncPlan,
 } from './plan';
-import {folderChanges, foldersAfter, planFolders} from './plan-folders';
+import {
+  folderChanges,
+  type FolderPlan,
+  foldersAfter,
+  planFolders,
+} from './plan-folders';
+
+/** A line of a preview's item: text, or text with names in it. */
+type Line = string | Array<Node | string>;
+
+/** @return The line's parts. */
+const lineOf = (line: Line): Array<Node | string> =>
+  typeof line === 'string' ? [line] : line;
+
+/**
+ * A name in a line of other text: its own direction, so a right-to-left
+ * one does not turn "before → after" around (final review FR29).
+ * @param name
+ */
+const bidi = (name: string): HTMLElement => makeElement('bdi', {text: name});
 
 /**
  * Draws a preview's items a chunk at a time, `first` and then
@@ -302,6 +326,72 @@ export function openImportDialog(user: User, file: File | null = null) {
   }
 
   /**
+   * @param folders An account's folders by id, before or after a merge.
+   * @return The name of the live folder a page's folder id reads as, or
+   *     null for none.
+   */
+  function folderNames(folders: ReadonlyMap<string, FolderRecord>) {
+    const resolve = folderResolver(folders);
+    return {
+      resolve,
+      of: (id: string | undefined): string | null => {
+        const live = resolve(id);
+        return live === null ? null : folders.get(live)!.name;
+      },
+    };
+  }
+
+  /**
+   * What a Sync's folder records do to the pages whose own records it
+   * leaves as they are (final review FR21): the folders it removes with
+   * how many pages stay, in no folder, and the pages a removal merged
+   * into another folder since takes there.
+   * @param pages The plan of the pages.
+   * @param folders The plan of the folders.
+   */
+  function folderEffects(pages: SyncPlan, folders: FolderPlan) {
+    const before = byId(localFolders);
+    const was = folderResolver(before);
+    const will = folderResolver(folders.merged);
+    // The pages as the merge leaves them.
+    const after = new Map(local.map(record => [record.id, record]));
+    for (const id of pages.deletes) after.delete(id);
+    const written = new Set<string>();
+    for (const record of pages.puts) {
+      after.set(record.id, record);
+      written.add(record.id);
+    }
+    // The live folders here that go: removed, or merged into another.
+    const gone = new Map<string, {name: string; staying: number}>();
+    const joined = new Set<string>();
+    for (const folder of localFolders) {
+      if (!isActiveFolder(folder)) continue;
+      const to = will(folder.id);
+      if (to === null) gone.set(folder.id, {name: folder.name, staying: 0});
+      else if (to !== folder.id) joined.add(folder.id);
+    }
+    const moved: Array<{title: string; from: string; to: string}> = [];
+    for (const page of local) {
+      const now = after.get(page.id);
+      if (!isActive(page) || !now || !isActive(now)) continue;
+      const from = was(page.folderId);
+      const to = will(now.folderId);
+      if (from === null || from === to) continue;
+      const leaving = gone.get(from);
+      if (leaving) {
+        if (to === null) leaving.staying++;
+      } else if (!joined.has(from) && !written.has(page.id)) {
+        moved.push({
+          title: page.title,
+          from: before.get(from)!.name,
+          to: to === null ? 'no folder' : folders.merged.get(to)!.name,
+        });
+      }
+    }
+    return {removed: [...gone.values()], moved};
+  }
+
+  /**
    * A Sync preview's list: a heading with the count, then every page, a
    * title over an address, IMPORT_LIST_MAX at first (`drawInChunks`).
    * @param heading e.g. 'It adds'.
@@ -315,7 +405,7 @@ export function openImportDialog(user: User, file: File | null = null) {
   function changeList<T>(
     heading: string,
     items: T[],
-    describe: (item: T) => [string, string?],
+    describe: (item: T) => [Line, Line?],
     className = '',
     noun = 'saved page',
   ): HTMLElement[] {
@@ -327,14 +417,15 @@ export function openImportDialog(user: User, file: File | null = null) {
       item => {
         const [title, address] = describe(item);
         return makeElement('li', {}, [
-          makeElement('span', {text: title}),
+          makeElement('span', {}, lineOf(title)),
           ...(address === undefined
             ? []
             : [
-                makeElement('span', {
-                  className: 'pfp-import-item-url',
-                  text: address,
-                }),
+                makeElement(
+                  'span',
+                  {className: 'pfp-import-item-url'},
+                  lineOf(address),
+                ),
               ]),
         ]);
       },
@@ -387,20 +478,43 @@ export function openImportDialog(user: User, file: File | null = null) {
       // Every page it touches, by title and address (final review R12):
       // the account id in a file can be typed by anyone, so the counts
       // alone could hide a page sent somewhere else.
+      // Where pages are and go, by folder name (final review FR21): the
+      // folders here now, and as the merge leaves them.
+      const folders = folderPlan();
+      const was = folderNames(byId(localFolders));
+      const will = folders ? folderNames(folders.merged) : was;
+      const arrow = (a: string, b: string) => [bidi(a), ' → ', bidi(b)];
       nodes.push(
-        ...changeList('It adds', added, page => [
-          page.title,
-          toSitePath(page.url),
-        ]),
-        ...changeList('It changes', changed, ({before, after, fields}) => [
-          before.title === after.title
-            ? after.title
-            : `${before.title} → ${after.title}`,
-          (before.url === after.url
-            ? toSitePath(after.url)
-            : `${toSitePath(before.url)} → ${toSitePath(after.url)}`) +
-            (fields.length ? ` · ${fields.join(', ')}` : ''),
-        ]),
+        ...changeList('It adds', added, page => {
+          const into = will.of(page.folderId);
+          return [
+            page.title,
+            into === null
+              ? toSitePath(page.url)
+              : [`${toSitePath(page.url)} · in `, bidi(into)],
+          ];
+        }),
+        ...changeList('It changes', changed, ({before, after, fields}) => {
+          const other = fields.filter(field => field !== 'folder');
+          const moves = fields.includes('folder')
+            ? arrow(
+                was.of(before.folderId) ?? 'no folder',
+                will.of(after.folderId) ?? 'no folder',
+              )
+            : [];
+          return [
+            before.title === after.title
+              ? after.title
+              : arrow(before.title, after.title),
+            [
+              before.url === after.url
+                ? toSitePath(after.url)
+                : `${toSitePath(before.url)} → ${toSitePath(after.url)}`,
+              ...(other.length ? [` · ${other.join(', ')}`] : []),
+              ...(moves.length ? [' · folder: ', ...moves] : []),
+            ],
+          ];
+        }),
         ...changeList(
           'It removes',
           removed,
@@ -408,21 +522,21 @@ export function openImportDialog(user: User, file: File | null = null) {
           'pfp-import-warning',
         ),
       );
-      const folders = folderPlan();
       if (folders) {
+        const effects = folderEffects(plan() as SyncPlan, folders);
         nodes.push(
           ...changeList('It adds', folders.added, name => [name], '', 'folder'),
           ...changeList(
             'It renames',
             folders.renamed,
-            ({before, after}) => [`${before} → ${after}`],
+            ({before, after}) => [arrow(before, after)],
             '',
             'folder',
           ),
           ...changeList(
             'It merges',
             folders.joined,
-            ({name, into}) => [`${name} → ${into}`],
+            ({name, into}) => [arrow(name, into)],
             '',
             'folder',
           ),
@@ -435,10 +549,24 @@ export function openImportDialog(user: User, file: File | null = null) {
           ),
           ...changeList(
             'It removes',
-            folders.removed,
-            name => [name],
+            effects.removed,
+            ({name, staying}) =>
+              staying
+                ? [
+                    name,
+                    `${countOf(staying, 'saved page')} in it ` +
+                      `${staying === 1 ? 'stays' : 'stay'}, in no folder`,
+                  ]
+                : [name],
             'pfp-import-warning',
             'folder',
+          ),
+          // Pages whose records do not change, moved by the folders'
+          // own records: a removal merged into another folder since.
+          ...changeList(
+            'It moves into another folder',
+            effects.moved,
+            ({title, from, to}) => [title, arrow(from, to)],
           ),
         );
         // Kept to be passed on, and shown, so that a file of nothing but
@@ -459,18 +587,23 @@ export function openImportDialog(user: User, file: File | null = null) {
             'saved here changes.',
         ),
       );
-      // Whoever's file it is, the pages go into one folder (F-7, F-14).
+      // Whoever's file it is, the pages go into one folder (F-7, F-14);
+      // said only when there is something to add (final review FR21).
       const held = heldImportFolder(localFolders);
-      nodes.push(
-        makeElement('p', {className: 'pfp-import-into'}, [
-          makeIcon('folder'),
-          makeElement('span', {
-            text: held
-              ? `Into the folder ${held.name}`
-              : `Into a new folder, ${IMPORT_FOLDER_NAME}`,
-          }),
-        ]),
-      );
+      if (plan().counts.added > 0) {
+        nodes.push(
+          makeElement('p', {className: 'pfp-import-into'}, [
+            makeIcon('folder'),
+            makeElement(
+              'span',
+              {},
+              held
+                ? ['Into the folder ', bidi(held.name)]
+                : [`Into a new folder, ${IMPORT_FOLDER_NAME}`],
+            ),
+          ]),
+        );
+      }
       nodes.push(countsLine, limitLine);
       const saved = new Set(local.filter(isActive).map(record => record.url));
       if (parsed.pages.some(page => page.memo && !saved.has(page.url))) {
@@ -663,7 +796,7 @@ export function openImportDialog(user: User, file: File | null = null) {
     if (!added) return 'Nothing added: the pages are saved already.';
     const folders = await listAllFolders(user.id).catch(() => localFolders);
     const into = heldImportFolder(folders)?.name ?? IMPORT_FOLDER_NAME;
-    return `Added ${countOf(added, 'saved page')} to ${into}.`;
+    return `Added ${countOf(added, 'saved page')} to "${into}".`;
   }
 
   const close = openModal({

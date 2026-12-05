@@ -132,8 +132,11 @@ test('a folder opens in the page: its pages, the path to it, its address ' +
   await waitFor(() => labels(pfp)[0] === 'Artist one');
   assert.deepEqual(labels(pfp), ['Artist one', 'Topic nine']);
   assert.equal(new URL(pfp.window.location.href).search, '?folder=f-art');
+  // The hidden ", folder " keeps a screen reader from running the two
+  // names together (final review FR25).
   assert.equal(pfp.$('.pfp-page-heading').textContent,
-      'Favorite Pages›Art');
+      'Favorite Pages›, folder Art');
+  assert.equal(pfp.$('.pfp-path-folder').getAttribute('dir'), 'auto');
   assert.equal(pfp.document.activeElement, pfp.$('.pfp-page-heading'));
   assert.equal(pfp.document.title, 'Art | Favorite Pages | Danbooru');
   assert.equal(countLine(pfp), '2 saved pages');
@@ -202,16 +205,22 @@ test('a filter at the top looks in every folder and names each page\'s ' +
     'folder; in a folder it looks in that folder', async () => {
   const pfp = await openList(SAMPLE);
   type(pfp, pfp.$('.pfp-filter'), 'i');
-  // Custom order across folders: each folder's pages at its place.
-  assert.deepEqual(labels(pfp), ['Artist one', 'Topic nine', 'Tag wiki']);
-  assert.equal(countLine(pfp), '3 of 6 saved pages, in all folders');
-  const folderLabel = rowsOf(pfp)[0].querySelector('.pfp-row-folder');
+  // The folders whose names hold it first (final review FR10), then the
+  // pages in custom order across folders: each folder's at its place.
+  assert.deepEqual(labels(pfp),
+      ['[Tag gardening]', 'Artist one', 'Topic nine', 'Tag wiki']);
+  assert.equal(countLine(pfp),
+      '1 folder, 3 of 6 saved pages, in all folders');
+  const folderLabel = rowsOf(pfp)[1].querySelector('.pfp-row-folder');
   assert.equal(folderLabel.textContent, 'Art');
+  // A name keeps to its own direction (final review FR29).
+  assert.equal(folderLabel.getAttribute('dir'), 'auto');
   assert.equal(new URL(folderLabel.href).search, '?folder=f-art');
   assert.equal(pfp.$$('.pfp-handle').length, 0, 'no moves in a filter');
   folderLabel.click();
   await waitFor(() => countLine(pfp) === '2 saved pages');
-  assert.equal(pfp.$('.pfp-page-heading').textContent, 'Favorite Pages›Art');
+  assert.equal(pfp.$('.pfp-page-heading').textContent,
+      'Favorite Pages›, folder Art');
   type(pfp, pfp.$('.pfp-filter'), 'topic');
   assert.deepEqual(labels(pfp), ['Topic nine']);
   assert.equal(countLine(pfp), '1 of 2 saved pages');
@@ -307,3 +316,71 @@ test('a move at the top of the list goes past a folder; in a folder among ' +
   assert.ok(page('Artist one').sortOrder > page('Topic nine').sortOrder);
   assert.equal(page('Artist one').folderId, 'f-art', 'still in it');
 });
+
+test('a filter with a chip on, or in a folder, lists no folders (final ' +
+    'review FR10)', async () => {
+  const pfp = await openList(SAMPLE);
+  // Every address holds a t.
+  type(pfp, pfp.$('.pfp-filter'), 't');
+  assert.deepEqual(labels(pfp).filter((label) => label.startsWith('[')),
+      ['[Art]', '[Tag gardening]']);
+  assert.equal(countLine(pfp), '2 folders, 6 saved pages, in all folders');
+  toggle(pfp, pfp.$('#pfp-unfiled-only'));
+  assert.deepEqual(labels(pfp), ['Loose A', 'Loose B', 'Loose C']);
+  assert.equal(countLine(pfp), '3 of 6 saved pages, in no folder');
+  toggle(pfp, pfp.$('#pfp-unfiled-only'));
+  // The folders found keep the order picked.
+  const sort = pfp.$('#pfp-sort');
+  sort.value = 'title';
+  sort.dispatchEvent(new pfp.window.Event('change', {bubbles: true}));
+  pfp.$('.pfp-sort-dir').click();
+  assert.deepEqual(labels(pfp).slice(0, 2), ['[Tag gardening]', '[Art]']);
+  folderRow(pfp, 'Art').querySelector('.pfp-folder-link').click();
+  await waitFor(() => countLine(pfp) === '2 saved pages');
+  type(pfp, pfp.$('.pfp-filter'), 't');
+  assert.deepEqual(labels(pfp), ['Topic nine', 'Artist one']);
+});
+
+test('Unfiled goes off with the last folder (final review FR26)',
+    async () => {
+      const pfp = await openList(SAMPLE);
+      toggle(pfp, pfp.$('#pfp-unfiled-only'));
+      assert.deepEqual(labels(pfp), ['Loose A', 'Loose B', 'Loose C']);
+      await pfp.probe('removeFolder')(1, 'f-art');
+      await pfp.probe('removeFolder')(1, 'f-tags');
+      pfp.probe('notifyPagesChanged')();
+      await waitFor(() => pfp.$('.pfp-chip-toggle.pfp-unfiled-only').hidden);
+      assert.equal(pfp.$('#pfp-unfiled-only').checked, false);
+      assert.deepEqual(labels(pfp), ['Loose A', 'Loose B', 'Loose C']);
+      assert.equal(countLine(pfp), '3 saved pages',
+          'the rest went with their folders');
+    });
+
+test('New inside a folder offers to save there (final review FR7)',
+    async () => {
+      const newIn = async (pfp) => {
+        pfp.$$('.pfp-subnav-action')
+            .find((button) => button.textContent === 'New').click();
+        await waitFor(() => pfp.$('#pfp-dialog select[name=folder]'));
+        return pfp.$('#pfp-dialog select[name=folder]');
+      };
+      const top = await openList(SAMPLE);
+      assert.equal((await newIn(top)).value, '');
+
+      const pfp = await openList(SAMPLE, `${LIST_URL}?folder=f-tags`);
+      await waitFor(() => labels(pfp)[0] === 'Tag wiki');
+      const select = await newIn(pfp);
+      assert.equal(select.selectedOptions[0].textContent, 'Tag gardening');
+      const form = pfp.$('#pfp-dialog form');
+      type(pfp, form.querySelector('input[name=url]'), `${SITE}/pools/7`);
+      type(pfp, form.querySelector('input[name=title]'), 'Pool seven');
+      const save = form.querySelector('button[type=submit]');
+      await waitFor(() => !save.disabled);
+      save.click();
+      await waitFor(() => labels(pfp).includes('Pool seven'));
+      assert.equal(pfp.$('#pfp-toast .pfp-toast-text').textContent,
+          'Saved to Favorite Pages, in "Tag gardening".');
+      const stored = await storedRecords(pfp);
+      assert.equal(stored.find((r) => r.title === 'Pool seven').folderId,
+          'f-tags');
+    });

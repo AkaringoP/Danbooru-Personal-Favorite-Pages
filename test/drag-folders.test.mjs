@@ -265,7 +265,7 @@ test('dropped on a folder\'s row\'s middle, a page goes into it, with Undo',
       assert.equal(pfp.$('.pfp-live').textContent,
           'Move into Tag gardening');
       drop(pfp, 400, y);
-      await waitFor(() => toast(pfp) === 'Moved to Tag gardening.Undo');
+      await waitFor(() => toast(pfp) === 'Moved to "Tag gardening".Undo');
       await waitFor(() => labels(pfp).length === 4);
       assert.deepEqual(labels(pfp),
           ['[Art]', 'Loose B', 'Loose C', '[Tag gardening]']);
@@ -323,7 +323,7 @@ test('a chip of the strip takes the page into its folder, recent ones ' +
   assert.ok(chipOf(pfp, 'Art').classList.contains('pfp-drop-target'));
   assert.equal(pill(pfp).textContent, 'Loose BMove into Art');
   drop(pfp, x, y);
-  await waitFor(() => toast(pfp) === 'Moved to Art.Undo');
+  await waitFor(() => toast(pfp) === 'Moved to "Art".Undo');
   assert.equal(await folderOfTitle(pfp, 'Loose B'), 'f-art');
   assert.deepEqual(plain(await pfp.probe('readRecentFolders')(1)),
       ['f-art', 'f-tags']);
@@ -378,7 +378,7 @@ test('Other folder… asks where once the rows are home', async () => {
   [...pfp.$$('.pfp-folder-picks label')].find((label) =>
     label.textContent === 'Art').querySelector('input').click();
   pfp.$('.pfp-dialog .button-primary').click();
-  await waitFor(() => toast(pfp) === 'Moved to Art.Undo');
+  await waitFor(() => toast(pfp) === 'Moved to "Art".Undo');
   assert.equal(await folderOfTitle(pfp, 'Loose C'), 'f-art');
   assert.deepEqual(plain(await pfp.probe('readRecentFolders')(1)),
       ['f-art'], 'the picker notes the folder too');
@@ -432,7 +432,7 @@ test('a ticked page\'s ≡ carries every ticked page, into folders only',
       assert.deepEqual(marked(pfp, 'pfp-drop-target'), ['[Tag gardening]']);
       drop(pfp, 400, yOf(pfp, '[Tag gardening]', 0.1));
       await waitFor(() => toast(pfp) ===
-        'Moved 2 saved pages to Tag gardening.Undo');
+        'Moved 2 saved pages to "Tag gardening".Undo');
       await waitFor(() => labels(pfp).length === 3);
       assert.deepEqual(labels(pfp), ['[Art]', 'Loose B', '[Tag gardening]']);
       assert.equal(pfp.$$('.pfp-row-selected').length, 0, 'unticked');
@@ -452,7 +452,7 @@ test('an unticked page\'s ≡ carries that page alone', async () => {
   assert.equal(pill(pfp).querySelector('.pfp-pill-count'), null);
   assert.deepEqual(marked(pfp, 'pfp-row-carried'), []);
   drop(pfp, 400, yOf(pfp, '[Art]'));
-  await waitFor(() => toast(pfp) === 'Moved to Art.Undo');
+  await waitFor(() => toast(pfp) === 'Moved to "Art".Undo');
   assert.equal(await folderOfTitle(pfp, 'Loose B'), 'f-art');
   assert.equal(await folderOfTitle(pfp, 'Loose A'), null);
   await waitFor(() => labels(pfp).length === 4);
@@ -471,7 +471,7 @@ test('"Select all N" carries every match, on any list page', async () => {
   lift(pfp, 'Page 03', yOf(pfp, '[Art]'));
   assert.equal(pill(pfp).querySelector('.pfp-pill-count').textContent, '23');
   drop(pfp, 400, yOf(pfp, '[Art]'));
-  await waitFor(() => toast(pfp) === 'Moved 23 saved pages to Art.Undo');
+  await waitFor(() => toast(pfp) === 'Moved 23 saved pages to "Art".Undo');
   const records = await storedRecords(pfp);
   assert.ok(records.every((record) => record.folderId === 'f-art'));
 });

@@ -247,35 +247,44 @@ export function hideOverlay(overlay: HTMLElement): void {
  *     reaches, so Shift+Tab left the window).
  */
 export function tabbables(container: Element): HTMLElement[] {
-  const controls = container.querySelectorAll<HTMLElement>(
-    'input:not([type="hidden"]), textarea, select, button, a[href], ' +
-      'summary, [tabindex]',
-  );
-  return [...controls].filter(node => {
+  const controls = [
+    ...container.querySelectorAll<HTMLElement>(
+      'input:not([type="hidden"]), textarea, select, button, a[href], ' +
+        'summary, [tabindex]',
+    ),
+  ].filter(node => {
     // `disabled` is undefined on links and summaries.
     const disabled = (node as {disabled?: boolean}).disabled === true;
     if (node.tabIndex < 0 || disabled || node.closest('[hidden]')) {
       return false;
-    }
-    // A group of radio buttons is one stop, as the browser tabs: the
-    // ticked one, or the first when none is (pre-release check P6: Shift+Tab
-    // from Export's second choice left the window).
-    if (node instanceof HTMLInputElement && node.type === 'radio') {
-      const group = [...controls].filter(
-        other =>
-          other instanceof HTMLInputElement &&
-          other.type === 'radio' &&
-          other.name === node.name &&
-          other.form === node.form,
-      ) as HTMLInputElement[];
-      const stop = group.find(radio => radio.checked) ?? group[0];
-      if (node.name && stop !== node) return false;
     }
     const folded = node.closest('details:not([open])');
     return (
       !folded || (node.tagName === 'SUMMARY' && node.parentElement === folded)
     );
   });
+  // A group of radio buttons is one stop, as the browser tabs: the ticked
+  // one, or the first Tab can reach when none is (pre-release check P6:
+  // Shift+Tab from Export's second choice left the window). Found in one
+  // pass (final review FR4: a pass per radio took 150 ms a Tab among
+  // 1,000 folders), and among the radios that can take the focus (a
+  // disabled first one took the whole group out of the order).
+  const stops = new Map<HTMLFormElement | null, Map<string, HTMLElement>>();
+  const isGrouped = (node: HTMLElement): node is HTMLInputElement =>
+    node instanceof HTMLInputElement && node.type === 'radio' && !!node.name;
+  for (const node of controls) {
+    if (!isGrouped(node)) continue;
+    let byName = stops.get(node.form);
+    if (!byName) {
+      byName = new Map();
+      stops.set(node.form, byName);
+    }
+    const stop = byName.get(node.name) as HTMLInputElement | undefined;
+    if (!stop || (!stop.checked && node.checked)) byName.set(node.name, node);
+  }
+  return controls.filter(
+    node => !isGrouped(node) || stops.get(node.form)?.get(node.name) === node,
+  );
 }
 
 /** Keeps Tab inside `container` while a modal is open. */

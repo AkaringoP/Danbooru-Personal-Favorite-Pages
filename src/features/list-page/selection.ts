@@ -370,7 +370,8 @@ export function createSelection(
       : `${allMatching ? 'All ' : ''}${countOf(count, 'saved page')} selected`;
     countNarrow.textContent = !count
       ? countText
-      : `${count} / ${allMatching ? matchIds.length : rows.length}`;
+      : `${count.toLocaleString('en')} / ` +
+        (allMatching ? matchIds.length : rows.length).toLocaleString('en');
     bulkActions.hidden = count === 0;
     if (count === 0) moreMenu.close();
     summary.classList.toggle('pfp-has-selection', count > 0);
@@ -451,7 +452,8 @@ export function createSelection(
     const elsewhere = ids.filter(id => !visible.has(id)).length;
     const more = !elsewhere
       ? undefined
-      : `${elsewhere} of them ${elsewhere === 1 ? 'is' : 'are'} on ` +
+      : `${elsewhere.toLocaleString('en')} of them ` +
+        `${elsewhere === 1 ? 'is' : 'are'} on ` +
         'other list pages.';
     // Several at once always ask, whatever "Ask before removing a page"
     // says (final review R41).

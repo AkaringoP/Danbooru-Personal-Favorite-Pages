@@ -46,6 +46,12 @@ export const FULL_ERROR = 'list full';
  * group's be (favorite_group.rb at 863ec6c).
  */
 export const FOLDER_NAME_MAX = 170;
+/**
+ * Folders past which Move to folder… offers a field that finds one by
+ * name (final review FR4, user decision 2026-12-05): 300 folders made a
+ * list 9,777px long.
+ */
+export const FOLDER_PICK_FILTER_FROM = 12;
 /** Folders per account, removals not counted (feature F). */
 export const FOLDER_LIMIT = 1000;
 /** The error the folder functions throw at FOLDER_LIMIT. */

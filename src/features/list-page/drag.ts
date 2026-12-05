@@ -658,8 +658,12 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
   function gather(move: Move) {
     const pill = move.pill;
     if (!pill || prefersReducedMotion()) return;
+    if (typeof document.body.animate !== 'function') return;
     const to = pill.getBoundingClientRect();
-    for (const row of move.carriedRows) {
+    // Every box read before any ghost goes in: each one added made the
+    // next read lay the page out again (final review FR20: 100 rows took
+    // 119 ms).
+    const flights = move.carriedRows.map(row => {
       const from = row.getBoundingClientRect();
       const ghost = makeElement('div', {
         className: 'pfp-drag-ghost',
@@ -672,8 +676,10 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
         width: `${from.width}px`,
         height: `${from.height}px`,
       });
-      if (typeof ghost.animate !== 'function') continue;
-      document.body.append(ghost);
+      return {from, ghost};
+    });
+    document.body.append(...flights.map(({ghost}) => ghost));
+    for (const {from, ghost} of flights) {
       const scale = from.width ? Math.min(1, to.width / from.width) : 1;
       ghost.animate(
         [

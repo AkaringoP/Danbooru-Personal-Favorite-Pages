@@ -23,8 +23,11 @@ import type {UserId} from '../../model/user';
 import {newId} from '../../storage/db';
 import type {AddEntry, SyncEntry} from './parse';
 
-/** A page as a Sync preview names it. */
-export type PlannedPage = {title: string; url: string};
+/**
+ * A page as a Sync preview names it, with the folder its record names
+ * (the preview says which folder that reads as).
+ */
+export type PlannedPage = {title: string; url: string; folderId?: string};
 
 /**
  * A saved page a Sync import would change: as it is here, as it would
@@ -356,7 +359,9 @@ export function planSync(
 
 /** @param record */
 function plannedPage(record: PageRecord): PlannedPage {
-  return {title: record.title, url: record.url};
+  return record.folderId === undefined
+    ? {title: record.title, url: record.url}
+    : {title: record.title, url: record.url, folderId: record.folderId};
 }
 
 /**

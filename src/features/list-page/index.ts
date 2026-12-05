@@ -27,6 +27,7 @@ import {initImportDrop, openImportDialog} from '../import/dialog';
 import {openSaveDialog} from '../save-dialog';
 import {checkPageStates} from '../page-status';
 import {checkWatches} from '../watch-check';
+import {folderFromUrl} from './address';
 import {titleBeforeList} from './title';
 import {createListView} from './view';
 import type {ListView, PageAction} from './view';
@@ -148,7 +149,9 @@ function listActions(user: User): PageAction[] {
     {
       text: 'New',
       title: 'Add a page by its URL',
-      run: () => openSaveDialog({editable: true}),
+      // Inside a folder, a new page goes into it unless another is
+      // picked (final review FR7, user decision 2026-12-05).
+      run: () => openSaveDialog({editable: true, folderId: folderFromUrl()}),
       whenEmpty: true,
     },
     {

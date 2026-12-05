@@ -226,7 +226,8 @@ test('a Sync preview names the folders it adds, renames and removes, and ' +
         .map((line) => line.textContent)));
   assert.deepEqual(lists.slice(1), [[['New']], [['Art \u2192 Artists']],
     [['Old']]]);
-  assert.match(lists[0][0][1], / \u00b7 folder$/);
+  assert.match(lists[0][0][1],
+      / \u00b7 folder: no folder \u2192 New$/);
   apply(pfp).click();
   await waitFor(() => pfp.$('#pfp-dialog') === null);
   const names = plain(await pfp.probe('listFolders')(1))
@@ -424,8 +425,10 @@ test('another account\'s export is Add mode: tick boxes, saved pages ' +
   assert.ok(titles.includes('Dogs'));
   assert.ok(!titles.includes('Foxes'));
   assert.ok(!titles.includes('Cats again'));
+  // The toast follows the folder read again after Apply.
+  await waitFor(() => pfp.$('#pfp-toast'));
   assert.match(pfp.$('#pfp-toast').textContent,
-      /^Added 1 saved page to Imported\./);
+      /^Added 1 saved page to "Imported"\./);
   // Into a folder named Imported, made for it (F-7, F-14).
   const folders = plain(await pfp.probe('listAllFolders')(1));
   assert.deepEqual(folders.map((folder) => folder.name), ['Imported']);
@@ -458,8 +461,10 @@ test('an Add goes into the folder named Imported, letter case aside, at ' +
       'Into the folder imported');
   apply(pfp).click();
   await waitFor(() => pfp.$('#pfp-dialog') === null);
+  // The toast follows the folder read again after Apply.
+  await waitFor(() => pfp.$('#pfp-toast'));
   assert.match(pfp.$('#pfp-toast').textContent,
-      /^Added 2 saved pages to imported\./);
+      /^Added 2 saved pages to "imported"\./);
   const folders = plain(await pfp.probe('listAllFolders')(1));
   assert.deepEqual(folders.map((each) => each.name).sort(),
       ['Other', 'imported'], 'no second folder');
@@ -798,4 +803,75 @@ test('HTML-looking text in a title stays text', async () => {
   const stored = plain(await storedRecords(pfp))
       .find((record) => record.title === title);
   assert.ok(stored);
+});
+
+/** @return {!Array<!Array<!Array<string>>>} The preview's lists' lines. */
+const changeLines = (pfp) => pfp.$$('.pfp-import-changes').map((list) =>
+  [...list.children].map((item) => [...item.children]
+      .map((line) => line.textContent)));
+
+test('a Sync preview says which folder a page goes into, and what stays ' +
+    'when a folder goes (final review FR21)', async () => {
+  const pfp = await openImport();
+  const old = plain(await pfp.probe('createFolder')(1, 'Old'));
+  const help = (await storedRecords(pfp))
+      .find((record) => record.url.endsWith('help:home'));
+  await pfp.probe('movePages')(1, [help.id], old.id);
+  const later = Date.now() + 1;
+  const folder = (fields) => ({sortOrder: 0, pinned: false,
+    createdAt: BASE_TIME, updatedAt: later, deletedAt: null, ...fields});
+  // A name written right to left.
+  const hebrew = 'שלום';
+  await paste(pfp, exportText([
+    syncEntry('aaaaaaaa-0001', '/pools/5', {title: 'Pool five',
+      folderId: 'folder-new-1', folderAt: later}),
+  ], {folders: [
+    folder({id: 'folder-new-1', name: hebrew}),
+    folder({id: old.id, name: '', createdAt: old.createdAt,
+      deletedAt: later}),
+  ]}), previewed(pfp));
+  assert.deepEqual(changeLines(pfp), [
+    [['Pool five', `/pools/5 · in ${hebrew}`]],
+    [[hebrew]],
+    [['Old', '1 saved page in it stays, in no folder']],
+  ]);
+  // A name from the file keeps to its own direction.
+  assert.equal(pfp.$('.pfp-import-item-url bdi').textContent, hebrew);
+});
+
+test('a Sync preview lists the pages a folder\'s merge takes elsewhere ' +
+    '(final review FR21)', async () => {
+  const pfp = await openImport();
+  const create = pfp.probe('createFolder');
+  const was = plain(await create(1, 'Was'));
+  const here = plain(await create(1, 'Here'));
+  const cats = (await storedRecords(pfp))
+      .find((record) => record.url.endsWith('cat'));
+  await pfp.probe('movePages')(1, [cats.id], was.id);
+  // Was merged into Here on this device; the file, newer, into There.
+  const requestToPromise = pfp.probe('requestToPromise');
+  const merged = {...was, name: '', deletedAt: Date.now(),
+    updatedAt: Date.now(), mergedInto: here.id};
+  await pfp.probe('withStore')('folders', 'readwrite', (store) =>
+    requestToPromise(store.put(merged)));
+  const later = Date.now() + 1;
+  const folder = (fields) => ({sortOrder: 0, pinned: false,
+    createdAt: BASE_TIME, updatedAt: later, deletedAt: null, ...fields});
+  await paste(pfp, exportText([], {folders: [
+    folder({id: 'folder-there-1', name: 'There'}),
+    folder({id: was.id, name: '', createdAt: was.createdAt,
+      deletedAt: later, mergedInto: 'folder-there-1'}),
+  ]}), previewed(pfp));
+  assert.match(preview(pfp), /It moves into another folder 1 saved page:/);
+  assert.deepEqual(changeLines(pfp).at(-1), [['Cats', 'Here → There']]);
+});
+
+test('an Add preview names the folder only when it adds something ' +
+    '(final review FR21)', async () => {
+  const pfp = await openImport();
+  await paste(pfp, exportText([
+    {url: '/posts?tags=cat', title: 'Cats again'},
+  ], {user_id: 2, user_name: 'noa'}), previewed(pfp));
+  assert.match(counts(pfp), /0 to add · 1 already saved/);
+  assert.equal(pfp.$('.pfp-import-into'), null);
 });

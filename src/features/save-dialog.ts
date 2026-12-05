@@ -85,11 +85,17 @@ export async function openSaveDialog({
   title = '',
   memo = '',
   editable = false,
+  folderId = null,
 }: {
   url?: SanitizedUrl | '';
   title?: string;
   memo?: string;
   editable?: boolean;
+  /**
+   * The folder a new page starts in (the list page's New inside a
+   * folder; final review FR7); an edit keeps the page's own.
+   */
+  folderId?: string | null;
 } = {}): Promise<void> {
   const user = getCurrentUser();
   if (!user || saveDialogPending || isOverlayOpen()) return;
@@ -108,6 +114,7 @@ export async function openSaveDialog({
         existing,
         editable,
         folders,
+        folderId,
       });
     }
   } catch (err) {
@@ -173,6 +180,7 @@ function renderSaveDialog(
     existing,
     editable,
     folders,
+    folderId,
   }: {
     url: SanitizedUrl | '';
     title: string;
@@ -181,6 +189,8 @@ function renderSaveDialog(
     editable: boolean;
     /** The account's folders, removed ones included. */
     folders: FolderRecord[];
+    /** Where a new page starts (null for no folder). */
+    folderId: string | null;
   },
 ): void {
   ensureStyles();
@@ -226,11 +236,21 @@ function renderSaveDialog(
       makeElement('option', {value: NEW_FOLDER, text: 'New folder…'}),
     ],
   );
-  /** Where a page goes unless the user picks: a new page in none. */
+  /** Where the record is: a new page in none. */
   const firstFolder = isEdit ? folderOf(existing) : NO_FOLDER;
-  folderSelect.value = firstFolder;
+  /**
+   * What the choice shows as it opens: where the record is, or for a new
+   * page the folder it was asked for (the list page's New inside a
+   * folder, final review FR7), which a new page is then saved into.
+   */
+  const openedFolder = isEdit
+    ? firstFolder
+    : (resolveFolder(allFolders, folderId ?? undefined) ?? NO_FOLDER);
+  folderSelect.value = openedFolder;
   /** The choice that moves nothing: the record's own folder. */
   let folderStart = firstFolder;
+  /** The choice as it stands untouched (a twin shows its own folder). */
+  const untouchedFolder = () => (twin ? folderStart : openedFolder);
   let folderTouched = false;
   let pickedByKey = false;
   /** Whether the form error is about the folder, which a new pick clears. */
@@ -611,7 +631,7 @@ function renderSaveDialog(
     twinNote.hidden = !twin;
     // The twin keeps its folder unless another is picked.
     folderStart = twin ? folderOf(twin.page) : firstFolder;
-    if (!folderTouched) folderSelect.value = folderStart;
+    if (!folderTouched) folderSelect.value = untouchedFolder();
     showTwinNote();
     if (twin) {
       if (memoInput.value.trim() === '' && twin.page.memo) {
@@ -805,7 +825,7 @@ function renderSaveDialog(
       titleInput.value !== opened.title ||
       (memoInput.value !== opened.memo && memoInput.value !== prefilledMemo) ||
       (urlInput !== null && urlInput.value !== opened.url) ||
-      folderSelect.value !== folderStart;
+      folderSelect.value !== untouchedFolder();
     if (!typed) {
       close();
       return;

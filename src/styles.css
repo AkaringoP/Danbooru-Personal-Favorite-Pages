@@ -97,11 +97,20 @@ body {
 }
 
 .pfp-dialog input[type="text"],
+.pfp-dialog input.pfp-folder-find,
 .pfp-dialog textarea,
 .pfp-dialog .pfp-field select {
   box-sizing: border-box;
   width: 100%;
   margin: 0;
+}
+
+/* Move to folder…'s field that finds a folder by name: a finger's 44px,
+   as the picks (final review FR4). */
+@media (pointer: coarse) {
+  .pfp-dialog input.pfp-folder-find {
+    min-height: 44px;
+  }
 }
 
 /* The Folder choice is pressed, not typed in: a finger's 44px (final
@@ -214,6 +223,7 @@ body {
    line: no folder, the folders with their icon, New folder…; the folder
    the pages are in is shown, not offered. */
 .pfp-move-what {
+  flex: none;
   display: -webkit-box;
   margin: 0;
   overflow: hidden;
@@ -715,6 +725,10 @@ body {
 
 .pfp-dialog:has(> .pfp-dialog-buttons:last-child) {
   padding-bottom: 0;
+  /* What is brought into view (the focus, scrollIntoView) clears the
+     button row: a row of 44px buttons and its padding (final review FR4:
+     Move to folder…'s new folder name opened under it). */
+  scroll-padding-bottom: calc(var(--pfp-gap) + 44px + var(--pfp-dialog-pad));
 }
 
 /* The window itself takes the focus after a click on its text (final
@@ -2307,11 +2321,13 @@ body {
 }
 
 /* A filter across folders names each page's folder before its address,
-   as a link into it. */
+   as a link into it. At most 16em: a share of the cell would not bound
+   the cell, and a long name widened the table past the window (final
+   review FR8). */
 .pfp-table a.pfp-row-folder,
 .pfp-table a.pfp-row-folder:visited {
   display: inline-block;
-  max-width: min(100%, 16em);
+  max-width: 16em;
   margin-right: 0.6em;
   overflow: hidden;
   color: var(--pfp-muted-text-color);
@@ -2700,11 +2716,22 @@ body {
 }
 
 /* The one under the pointer: a solid ring and a tint, the 16% of
-   Material's dragged-over state. */
+   Material's dragged-over state. Its name in the text colour: the link
+   colour on the tint read 3.3:1 (final review FR28); the icon keeps it. */
 .pfp-table.striped .pfp-row.pfp-drop-target,
 .pfp-page .pfp-path-top.pfp-drop-target {
   outline: 2px solid var(--link-color);
   background: color-mix(in srgb, var(--link-color) 16%, transparent);
+}
+
+.pfp-table.striped .pfp-row.pfp-drop-target a.pfp-folder-link,
+.pfp-page .pfp-path-top.pfp-drop-target {
+  color: var(--text-color);
+}
+
+:is(.pfp-row, .pfp-drop-chip).pfp-drop-target .pfp-icon-folder-open,
+.pfp-page .pfp-path-top.pfp-drop-target .pfp-icon {
+  color: var(--link-color);
 }
 
 /* Its folder opens (F-11 B): the open icon goes in before the closed
@@ -2838,7 +2865,7 @@ body {
 .pfp-drop-chip.pfp-drop-target {
   border: 2px solid var(--link-color);
   background: color-mix(in srgb, var(--link-color) 16%, var(--card-background-color));
-  color: var(--link-color);
+  color: var(--text-color);
 }
 
 /* The pill that follows the pointer (F-20): the title, then where a
@@ -3451,6 +3478,39 @@ body {
     content: "";
     display: block;
     width: 44px;
+  }
+
+  /* A folder's card opens wherever it is tapped but on its buttons: its
+     name's link reaches over the whole card, under them (final review
+     FR9: only the 19px name opened it). The count line keeps clear of
+     the pin's tap box, which reaches up past its line: a tap on
+     "2 pages" pinned the folder. */
+  .pfp-table .pfp-row.pfp-folder-row {
+    position: relative;
+  }
+
+  .pfp-table .pfp-folder-row a.pfp-folder-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .pfp-table .pfp-folder-row button {
+    position: relative;
+    z-index: 1;
+  }
+
+  .pfp-table .pfp-folder-row .pfp-folder-count {
+    margin-bottom: 10px;
+  }
+
+  /* A page's folder in a filter's results: apart from the title above,
+     and taller to tap (FR9: 18px, right under the title's link). The
+     address line it starts clips what would reach further. */
+  .pfp-table a.pfp-row-folder {
+    max-width: min(100%, 16em);
+    margin-top: 4px;
+    padding-top: 4px;
   }
 
   /* R50: Remove selected and Clear, 44px tall and apart; the filter

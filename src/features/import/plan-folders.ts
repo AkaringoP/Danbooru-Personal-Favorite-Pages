@@ -33,6 +33,12 @@ export type FolderPlan = {
    * for the preview (final review FR2).
    */
   kept: number;
+  /**
+   * Removals here that now name another folder they were merged into, so
+   * the pages that name them read as in another folder (final review
+   * FR21: written unlisted, and alone left Apply off).
+   */
+  repointed: number;
 };
 
 /**
@@ -57,7 +63,8 @@ export function folderChanges(plan: FolderPlan): number {
     plan.renamed.length +
     plan.removed.length +
     plan.joined.length +
-    plan.moved.length
+    plan.moved.length +
+    plan.repointed
   );
 }
 
@@ -173,6 +180,7 @@ export function planFolders(
     joined: [],
     moved: [],
     kept: 0,
+    repointed: 0,
   };
   if (incoming === null) return plan;
   for (const entry of incoming) {
@@ -190,6 +198,8 @@ export function planFolders(
     );
     if (!mine && !is) {
       plan.kept++;
+    } else if (!was && !is) {
+      if (mine!.mergedInto !== folder.mergedInto) plan.repointed++;
     } else if (!was && is) {
       plan.added.push(folder.name);
     } else if (was && !is) {
