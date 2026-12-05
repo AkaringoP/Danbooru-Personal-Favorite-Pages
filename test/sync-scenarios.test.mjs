@@ -884,3 +884,41 @@ test('two devices that each Add before they sync end with one Imported ' +
         ['from_one', 'from_two']);
   }
 });
+
+test('v2.4.1 imports a Backup of this build, its folders left out',
+    async () => {
+      // CHANGELOG 2.5.0: a Backup from v2.5.0 still imports into v2.4.x.
+      const here = open(new FakeGitHub(), browser(),
+          {url: `${SITE}/static/blank`});
+      await pageReady(here);
+      const art = plain(await here.probe('createFolder')(1, 'Art'));
+      await here.probe('savePage')(1, {url: `${SITE}/posts?tags=in_art`,
+        title: 'In Art', folderId: art.id});
+      await here.probe('savePage')(1, {url: `${SITE}/posts?tags=loose`,
+        title: 'Loose'});
+      const text = JSON.stringify(here.probe('exportData')(USER,
+          await here.probe('listAllRecords')(1), {kind: 'sync',
+            includeMemos: true}, await here.probe('listAllFolders')(1)));
+      assert.match(text, /"folders":\[\{/);
+
+      const old = browser();
+      const page = open(new FakeGitHub(), old, {
+        url: LIST_URL, title: 'Page not found | Danbooru',
+        body: danbooruBody(NOT_FOUND), source: V241,
+      });
+      await waitFor(() => page.$$('.pfp-subnav-action').length > 0);
+      page.$$('.pfp-subnav-action')
+          .find((each) => each.textContent === 'Import').click();
+      await waitFor(() => page.$('#pfp-dialog textarea'));
+      const box = page.$('#pfp-dialog textarea');
+      box.value = text;
+      box.dispatchEvent(new page.window.Event('input', {bubbles: true}));
+      await waitFor(() => page.$('.pfp-import-counts')?.textContent);
+      assert.match(page.$('.pfp-import-counts').textContent, /^2 new/);
+      page.$$('#pfp-dialog button')
+          .find((each) => each.textContent === 'Apply').click();
+      await waitFor(async () => (await storedPages(old) ?? []).length === 2);
+      const pages = await storedPages(old);
+      assert.deepEqual(pages.map((p) => p.title).sort(), ['In Art', 'Loose']);
+      assert.ok(pages.every((p) => !('folderId' in p)));
+    });

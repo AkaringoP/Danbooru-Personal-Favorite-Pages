@@ -13,6 +13,7 @@ Permissions: the list itself needs none. **Sync through GitHub**, off until you 
 - **Save the page you are on** from the navbar or with `Shift+B` — or without any dialog, by double-clicking the button (holding it on a phone).
 - **Find it again** in a quick panel (`Shift+L`) that filters as you type, or on the full list page at `/favorite_pages`.
 - **Arrange it your way**: pin pages to the top, drag them into order, add memos.
+- **Folders**: put pages in folders, one level deep, and drag them in and out.
 - **See why you saved it**: a saved page shows its memo at the top when you open it.
 - **Memos while tagging**: tags with a memo get a flag above the related tags when you upload or edit a post.
 - **See what changed**: deleted posts, locked topics, BURs decided, tags deprecated or aliased — the list marks them once a day.
@@ -25,10 +26,12 @@ Permissions: the list itself needs none. **Sync through GitHub**, off until you 
 
 | Where | What it does |
 | :--- | :--- |
-| Bookmark button in the navbar, or `Shift+B` | Opens the save dialog for the page you are on (title, memo). On a page already saved it edits the entry instead. |
-| Double-click the bookmark (PC) / hold it for a second (phone) | Saves at once with the suggested title and no memo. A saved page opens the edit dialog instead, so a slip never removes anything. |
+| Bookmark button in the navbar, or `Shift+B` | Opens the save dialog for the page you are on (title, memo, folder). On a page already saved it edits the entry instead. |
+| Double-click the bookmark (PC) / hold it for a second (phone) | Saves at once with the suggested title and no memo, in no folder. A saved page opens the edit dialog instead, so a slip never removes anything. |
 | A forum post's or comment's `…` menu | **Save to Favorite Pages**, under Copy Link. The title names the topic or post and the author; the memo holds the message's own words, up to a memo's 1,000 characters (longer, it ends on …). |
-| **New** on the list page | Adds any Danbooru address by hand, including `.json` API addresses. |
+| **New page** on the list page | Adds any Danbooru address by hand, including `.json` API addresses. In a folder, it starts in that folder. |
+
+The **Folder** field puts the page in one of your folders, or in a new one (**New folder…** asks for its name).
 
 A few kinds of page can follow their newest state, set by a box in the save dialog:
 
@@ -39,8 +42,9 @@ A few kinds of page can follow their newest state, set by a box in the save dial
 
 When you open a page you saved with a memo, the memo shows in a one-line band at the top of the page. A forum topic saved at its latest page shows it on every page of the topic.
 
-- **Click the band** to read the whole memo, line breaks and all; click again to fold it.
-- **Edit** opens the save dialog for the page, and the band follows what you save.
+- **Click the band** to read the whole memo, line breaks and all; click again to fold it. The `▾` at its end shows there is more; a memo that fits on its line has none.
+- **Copy** puts the whole memo on the clipboard.
+- **Edit** opens the save dialog at the end of the memo, and the band follows what you save.
 - **Hide** puts the band away until you leave the page.
 - **Turning it off**: untick **Memo at the top of saved pages** in **Help & Settings → Settings** on the list page.
 
@@ -73,8 +77,21 @@ Open it from **Favorite Pages** in the navbar, the site map ("More »"), or the 
 - **Custom order**: drag the `≡` handle with the mouse. With a finger, rest it on `≡` until the card pops out with a coloured ring round it, then move it. The `⋯` menu moves a page one place up or down, to the previous or next list page, or to the top or bottom. Pinned pages and the rest each keep to their own part.
 - **Removing a page asks first.** Tick **Don't ask again** to remove single pages at once from then on; **Ask before removing a page** in Settings turns the question back on.
 - **Undo**: the message after you remove pages (one or several, from the list, the save dialog, a tag memo's panel or an alias's Remove) has an **Undo** button that puts the pages back as they were, memo, place and pin included. A page saved again, or changed by a sync, in the meantime is left as it is.
-- **Remove several at once**: tick them and press **Remove selected**; two or more always ask (one ticked is removed as from its row). After ticking a whole list page, **Select all N** takes every match on every page; the question says how many are on other list pages.
+- **Several at once**: tick them (`Shift`+click ticks every row from the last one you pressed; on a phone, with one ticked, slide along the round marks) and press **Remove selected**, **Move to folder…** or **Export selected…** (a Share of just those). Two or more always ask before they go (one ticked is removed as from its row). After ticking a whole list page, **Select all N** takes every match on every page; the question says how many are on other list pages.
 - 20 pages per list page (50 or 100 in Settings); the `…` in the page numbers asks for a page to jump to.
+
+## Folders
+
+Folders sort your pages one level deep: a folder holds pages, not other folders. Up to 1,000, each name up to 170 characters; two folders cannot share a name, whatever the letter case.
+
+- **Making one**: **New folder** on the list page, **New folder…** in the save dialog's **Folder** field, or in **Move to folder…**.
+- **On the list page** folders stand among the pages in no folder, in the same order: pin them, drag them, sort them. A folder's row shows how many pages it holds, and how many are NEW or need a look. Click its name to open it (the address becomes `/favorite_pages?folder=…`, so **Back** comes out again); **Favorite Pages** in the heading also comes out. **Unfiled** keeps only the pages in no folder.
+- **The filter** searches every folder at once, and shows each page's folder before its address.
+- **Moving pages**: **Move to folder…** in a page's `⋯` menu or for the ticked pages (with a name filter once you have more than 12 folders). In custom order, drag a page onto a folder's row: while you drag, the folders are outlined and a strip of your recent folders shows at the top, with **Other folder…**. In a folder, the strip starts with **Unfiled**, to take a page out. A page dragged off the list shows **Drop on a folder** and goes back where it was. A page moved into a folder goes to the top of it, unpinned; **Undo** on the message moves it back, pin and place included.
+- **A folder's row** has a pin, **Rename** and **Remove** (on a phone, in its `⋯`); `⋯` also moves it up or down in custom order. **Remove** takes the folder with every page in it: it asks first, and **Undo** puts them all back.
+- **Ticking folders**: a ticked folder stands for its pages. **Remove selected** removes it with them, and **Export selected…** exports them, in the folder's order; **Move to folder…** is off, as a folder cannot go into a folder. The `▾` by the select-all box ticks the **Pages only** or the **Folders only** on view.
+- **The quick panel** lists folders as the list page does: `→` or `Enter` opens one, `←` or **All** comes back (on a phone, **Back** too), and typing searches every folder. Opened on a saved page in a folder, it starts in that folder.
+- **Backup and sync carry folders**; Share does not. Pages added from another user's file go into a folder named **Imported**.
 
 ## The quick panel
 
@@ -85,7 +102,8 @@ Open it from **Favorite Pages** in the navbar, the site map ("More »"), or the 
 - The bookmark, the list button and the **Favorite Pages** link sit together in Danbooru's menu.
 - The list button slides the panel in from the right. Swipe it back to the right, or press **Back**, to close it.
 - The list page turns into cards: a round tick on the left, `⋯` (with Edit and Remove) and the `≡` handle on the right, and a **Memo** button that unfolds the memo in a box under the card. The watch bell sits just before `⋯`. A long address shows in two lines; **Edit** shows it whole.
-- **New**, **Export**, **Import** and **Help & Settings** are in Danbooru's menu (`☰`), under **Favorite Pages**. An empty list offers **New** and **Import**.
+- A folder's card opens from its name; the rest of the card is for its tick, `⋯` and `≡`.
+- **New page**, **New folder**, **Export**, **Import** and **Help & Settings** are in Danbooru's menu (`☰`), under **Favorite Pages**. An empty list offers **New page** and **Import**.
 
 ## Sync through GitHub
 
@@ -129,7 +147,8 @@ The script never takes its own access away on GitHub. To do that, revoke **PFP S
 - **Why two Gists?** One holds your list, encrypted (AES-GCM, 256-bit); the other holds the key that opens it. Neither says where the other is, and the list's file is named by a code made from the key, not by your Danbooru account. One link alone gives no one your list.
 - **What if I shared a link by mistake?** The list's Gist alone cannot be read; the key's Gist alone does not lead to the list. If both got out, turn sync off with **Also delete the two Gists**, turn it on again (a new key is made), and press **Start afresh** on your other devices.
 - **Can the script see my other Gists?** GitHub's Gist permission covers all your Gists; GitHub has none narrower. The script lists them only to find its own two, and changes or deletes no other.
-- **What is sent to GitHub?** The encrypted list (your Backup: titles, memos, order, pins, watches and removal records, but not the labels from the daily checks or what you have seen). Nothing is sent to any other site.
+- **What is sent to GitHub?** The encrypted list (your Backup: titles, memos, folders, order, pins, watches and removal records, but not the labels from the daily checks or what you have seen). Nothing is sent to any other site.
+- **Do all my devices need the same version?** From v2.5.0 the synced list carries folders. A device still on v2.4.x stops syncing once another device has written the list with v2.5.0, and says to update the script; after the update it syncs again. Update every device.
 - **Do I need it?** No. Export and Import (below) carry the list over by hand, and the script works the same without sync.
 
 ## Other devices and backups
@@ -138,15 +157,16 @@ Without sync, **Export** and **Import** (on the list page, or `e` / `i`) carry t
 
 **Export** — pick what to take, then how:
 
-- **Backup**: everything, with memos, pins and recent removals. To keep a copy, or to carry the list to another device by hand.
-- **Share**: the saved pages' addresses and titles in your order, memos only if you tick **Include memos**. No pins, dates or account id. For another user.
+- **Backup**: everything, with memos, folders, pins and recent removals. To keep a copy, or to carry the list to another device by hand.
+- **Share**: the saved pages' addresses and titles in your order (each folder's pages where the folder stands), memos only if you tick **Include memos**. No folders, pins, dates or account id. For another user.
 - **Download** saves `danbooru-favorite-pages-<name>-<date>.json`; **Copy** puts the same text on the clipboard, to paste into Import elsewhere.
+- Import reads at most 20 MB of text. A list too large for that (thousands of pages with long memos) is still exported, but Export says so first; a file that fits only on one line is written on one line.
 
 **Import** — choose the file, drop it anywhere on the list page, or paste the copied text. Nothing changes until you press **Apply** under a preview of what would happen.
 
-- **Your own Backup merges**: for each page the newer change wins — titles, memos, order, pins and removals alike. A page you removed stays removed; re-importing the same file changes nothing.
+- **Your own Backup merges**: for each page the newer change wins — titles, memos, order, pins and removals alike. Folders merge the same way, and two folders with one name become one. A page you removed stays removed; re-importing the same file changes nothing.
   "Newer" goes by each device's clock when the change was made, so keep your devices' clocks right. A time later than now in a file is read as now, so a device with a clock running fast cannot win every merge from then on.
-- **Any other file only adds pages** (another account's export, or a Share export). Pages you already have are skipped, nothing you saved changes, and pins and watches in the file are ignored. You can untick pages in the preview; a long one shows them 200 at a time, with **Show … more** below. An upload or message-writing page (`/uploads/new`, `/uploads/batch`, `/dmails/new`) comes without what follows its `?`, so opening it never starts an upload or fills in a message.
+- **Any other file only adds pages** (another account's export, or a Share export), into a folder named **Imported** (made when needed). Pages you already have are skipped, nothing you saved changes, and pins, folders and watches in the file are ignored. You can untick pages in the preview; a long one shows them 200 at a time, with **Show … more** below. An upload or message-writing page (`/uploads/new`, `/uploads/batch`, `/dmails/new`) comes without what follows its `?`, so opening it never starts an upload or fills in a message.
 - **Watches** go with your own Backup, and with sync, like pins. What you have seen stays on each device: a watch that comes from another device starts from what is there when it is first checked.
 
 Imported files are treated as untrusted: they are checked for size before being read, every address goes through the same checks as a page you save yourself (Danbooru only, no `javascript:` links, keys removed), text is stripped of hidden and direction-changing characters, and everything is shown as plain text. If a file claims to be yours but names another account, the preview warns you. Importing your own Backup offers to turn sync on, until you dismiss the hint. Its preview lists every page it would add, change or remove (the first 20 under each heading, then **Show … more**).
@@ -154,9 +174,9 @@ Imported files are treated as untrusted: they are checked for size before being 
 ## Where your list is kept
 
 - In the browser's own storage (IndexedDB) on `danbooru.donmai.us`, separately for each Danbooru account. Nothing is sent anywhere else unless you turn sync on; then the list goes, encrypted, to your own Gists only. The sync token and key stay in your userscript manager's storage, never in the list or an export.
-- Up to **10,000** pages per account.
+- Up to **10,000** pages and **1,000** folders per account.
 - When disk space runs low, browsers may clear a site's data. **Export → Protect** asks the browser to keep this list (Firefox asks you to allow it; Chrome decides by itself). Exporting now and then keeps a copy either way.
-- Removed pages are kept as removal records for 30 days (a year while sync is on), so that a Backup or a sync carries the removal to your other devices. A removal record keeps the address but neither the title nor the memo.
+- Removed pages are kept as removal records for 30 days (a year while sync is on), so that a Backup or a sync carries the removal to your other devices. A removal record keeps the address but neither the title nor the memo; a removed folder's keeps no name.
 
 ## Pages that changed on Danbooru
 
@@ -237,6 +257,7 @@ The keys also show in Danbooru's own keyboard shortcuts window (`?`), under **Fa
 
 Major and minor versions; every release, fixes included, is in [CHANGELOG.md](CHANGELOG.md).
 
+- **v2.5.0** (2026-12-05) — Folders: put pages in folders from the save dialog, **Move to folder…** or by dragging; open them on the list page and in the quick panel; tick folders to remove or export their pages. Backup and sync carry them; update every synced device, as v2.4.x stops syncing once v2.5.0 has written the list. **New page** and **New folder** on the list page. The memo band gets **Copy** and a `▾` when there is more. Export warns when a list is too large to import again. Once v2.5.0 has run, a browser cannot go back to an older version.
 - **v2.4.0** (2026-12-04) — Sync through GitHub: turn it on in Settings and the list stays the same on your devices, through two secret Gists in your own GitHub account, the list encrypted. The manager may ask about the new permissions on update. **Undo** after removing pages; **Don't ask again** on the remove question; move a page one place up or down; view settings as chips; the Export choice **Sync / Backup** is now **Backup**, and Share files carry addresses and titles only (memos if you tick them).
 - **v2.3.0** (2026-12-03) — New items: the bell watches a post search, a list or a tag's posts, and **NEW** marks the pages with items made since you last looked on this device (click it for only those). Saved forum topics show **NEW** while you have not read them. **New only** on the list page, a **New** group at the top of the quick panel, and a dot on the panel button.
 - **v2.2.0** (2026-12-03) — Pages that changed on Danbooru: once a day the list page marks deleted, banned, locked and unavailable pages, BUR statuses, a topic's pending BURs, and deprecated, empty and aliased tags, in the list and the quick panel; **Stale only** lists them. Aliased wiki pages that are not an artist's now ask before moving (Replace, Keep or Remove); an artist's pages still follow on their own, merged artists included. The quick panel starts at the page you are on. Once v2.2.0 has run, a browser cannot go back to an older version.

@@ -39,9 +39,23 @@ test('Help opens a dialog with its sections', async () => {
   assert.deepEqual(
       [...dialog.querySelectorAll('.pfp-help-section > summary')]
           .map((h) => h.textContent),
-      ['Saving a page', 'Finding a page', 'Arranging the list', 'Memos',
+      ['Saving a page', 'Finding a page', 'Arranging the list', 'Folders',
+        'Memos',
         'Pages that changed on Danbooru', 'New items and unread topics',
         'Other devices and backups', 'Where your list is kept']);
+});
+
+test('Help tells how folders work', async () => {
+  const loaded = await listPage();
+  const dialog = await openHelp(loaded);
+  const topic = [...dialog.querySelectorAll('.pfp-help-section')].find(
+      (each) => each.querySelector('summary').textContent === 'Folders');
+  const text = topic.textContent;
+  for (const words of ['New folder', 'Move to folder…', 'Unfiled',
+    'Remove selected', 'pages only or folders only', 'Imported',
+    'not with Share']) {
+    assert.ok(text.includes(words), words);
+  }
 });
 
 test('Help tells what NEW means, for watched pages and forum topics',
@@ -117,7 +131,7 @@ test('the hotkeys are drawn as keys and the entry limit is stated',
       for (const key of ['shift', 'b', 'l', 'e', 'i']) {
         assert.ok(keys.includes(key), `${key} in ${keys}`);
       }
-      assert.match(dialog.textContent, /Up to 10,000 pages\./);
+      assert.match(dialog.textContent, /Up to 10,000 pages and 1,000 folders\./);
     });
 
 test('the README link opens in a new tab without an opener', async () => {
