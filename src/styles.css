@@ -3200,8 +3200,8 @@ body {
    the same window width (measured from 661 to 3840px, user decision
    2026-12-05). Every row of the table is shown: the title (three lines,
    as in the table), its status chips and address, the type, pin, bell,
-   memo, date and buttons. Rows are moved by ⋯ here; dragging comes with
-   G.2. Above the 900px rules, which this undoes. */
+   memo, date and buttons. ≡ drags a card in two dimensions (G.2,
+   drag.ts). Above the 900px rules, which this undoes. */
 @media (min-width: 661px) {
   .pfp-page.pfp-cards .pfp-table,
   .pfp-page.pfp-cards .pfp-table tbody {
@@ -3360,7 +3360,8 @@ body {
     padding-left: 6px;
   }
 
-  /* Up to the card's end while there is no handle. */
+  /* Up to the card's end when there is no handle (an order other than
+     Custom, or a filter). */
   .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-actions {
     grid-row: 5;
     grid-column: 4 / -1;
@@ -3369,9 +3370,11 @@ body {
     white-space: nowrap;
   }
 
-  /* Dragging on a grid comes with G.2; until then ⋯ moves a card. */
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-actions:has(+ td.pfp-col-handle) {
+    grid-column: 4;
+  }
+
   .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-handle {
-    display: none;
     grid-area: handle;
     margin-top: 7px;
   }

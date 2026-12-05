@@ -44,14 +44,34 @@ const PILL_MARGIN = 12;
 /** The other pages carried fly to the pill (F-20; none with less motion). */
 const GATHER_MS = 200;
 
+/** Where a row sits, in page coordinates, when its move starts. */
+interface Slot {
+  row: HTMLElement;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** How far a row is slid from its place. */
+interface Offset {
+  x: number;
+  y: number;
+}
+
 /** A row being moved: where every row sits, and where this one goes. */
 interface MoveStart {
   row: HTMLElement;
-  slots: Array<{row: HTMLElement; top: number; height: number}>;
+  slots: Slot[];
   from: number;
   to: number;
   min: number;
   max: number;
+  /**
+   * Cards (feature G, G.2): the rows lie in a grid, read line by line,
+   * and slide in two dimensions; otherwise one under another.
+   */
+  grid: boolean;
 }
 
 /** Somewhere pages can be dropped, and what a drop there does. */
@@ -73,6 +93,7 @@ interface Move extends MoveStart {
   pointerId: number;
   /** A mouse; otherwise a finger or a pen, which the pill keeps above. */
   mouse: boolean;
+  startX: number;
   startY: number;
   x: number;
   y: number;
@@ -201,10 +222,16 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
    */
   function beginMove(row: HTMLElement): MoveStart {
     const rows = tableRows(state);
-    const scrollTop = window.scrollY;
+    const {scrollX, scrollY} = window;
     const slots = rows.map(candidate => {
       const rect = candidate.getBoundingClientRect();
-      return {row: candidate, top: rect.top + scrollTop, height: rect.height};
+      return {
+        row: candidate,
+        left: rect.left + scrollX,
+        top: rect.top + scrollY,
+        width: rect.width,
+        height: rect.height,
+      };
     });
     const table = state.content.querySelector('table');
     if (table) table.classList.add('pfp-table-sorting');
@@ -222,6 +249,8 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
       to: from,
       min: own.indexOf(true),
       max: own.lastIndexOf(true),
+      // A phone shows cards one under another whatever was picked.
+      grid: state.layout === 'cards' && !isMobileLayout(),
     };
   }
 
@@ -230,32 +259,54 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
    * @param move
    * @return Offset that puts the moved row into the gap.
    */
-  function layoutMove(move: MoveStart): number {
+  function layoutMove(move: MoveStart): Offset {
     const self = move.slots[move.from];
     move.slots.forEach((slot, i) => {
-      const shift = shiftOf(move, i);
       if (i !== move.from) {
-        slot.row.style.transform = shift ? `translateY(${shift}px)` : '';
+        slot.row.style.transform = transformOf(shiftOf(move, i));
       }
     });
     const target = move.slots[move.to];
+    if (move.grid) {
+      return {x: target.left - self.left, y: target.top - self.top};
+    }
     const top =
       move.to > move.from
         ? target.top + target.height - self.height
         : target.top;
-    return top - self.top;
+    return {x: 0, y: top - self.top};
   }
 
   /**
    * @param move
    * @param i A row's place.
    * @return How far the row at `i` stands aside for the gap at `move.to`.
+   *     In a list, by the moved row's height; in a grid, each card
+   *     between takes the place next to its own, on the line above or
+   *     below at a line's end.
    */
-  function shiftOf(move: MoveStart, i: number): number {
-    const {height} = move.slots[move.from];
-    if (move.from < i && i <= move.to) return -height;
-    if (move.to <= i && i < move.from) return height;
-    return 0;
+  function shiftOf(move: MoveStart, i: number): Offset {
+    const step =
+      move.from < i && i <= move.to
+        ? -1
+        : move.to <= i && i < move.from
+          ? 1
+          : 0;
+    if (!step) return {x: 0, y: 0};
+    if (!move.grid) return {x: 0, y: step * move.slots[move.from].height};
+    const own = move.slots[i];
+    const next = move.slots[i + step];
+    return {x: next.left - own.left, y: next.top - own.top};
+  }
+
+  /**
+   * @param offset
+   * @return The transform that slides a row by `offset`; a list's rows
+   *     only ever slide up or down.
+   */
+  function transformOf({x, y}: Offset): string {
+    if (!x && !y) return '';
+    return x ? `translate(${x}px, ${y}px)` : `translateY(${y}px)`;
   }
 
   /**
@@ -267,7 +318,7 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
   function settleMove(move: MoveStart, onDone: () => void) {
     const offset = layoutMove(move);
     move.row.classList.add('pfp-row-settling');
-    move.row.style.transform = offset ? `translateY(${offset}px)` : '';
+    move.row.style.transform = transformOf(offset);
     setTimeout(
       () => {
         finishMove(move);
@@ -410,6 +461,7 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
       dragging: true,
       pointerId,
       mouse,
+      startX: clientX + window.scrollX,
       startY: clientY + window.scrollY,
       x: clientX,
       y: clientY,
@@ -532,15 +584,20 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
         }
         continue;
       }
-      if (x < rect.left || x > rect.right) continue;
       // Where the row stands for the gap, not where its slide is now.
       const i = move.slots.findIndex(slot => slot.row === candidate);
       if (i < 0) continue;
       const slot = move.slots[i];
-      const top = slot.top + shiftOf(move, i) - window.scrollY;
+      const shift = shiftOf(move, i);
+      const left = slot.left + shift.x - window.scrollX;
+      const top = slot.top + shift.y - window.scrollY;
+      if (x < left || x > left + slot.width) continue;
+      // A card's middle, both ways: its sides stand for the places
+      // before and after it on the line, as its top and bottom do.
       const over = move.several
         ? y >= top && y < top + slot.height
-        : zoneOf(top, slot.height, y) === 'into';
+        : zoneOf(top, slot.height, y) === 'into' &&
+          (!move.grid || zoneOf(left, slot.width, x) === 'into');
       if (over) {
         const name = titles.get(candidate) ?? '';
         return {
@@ -771,11 +828,14 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
         // Into a folder only: the gap stays, the row waits in it, and the
         // pill follows the pointer. Out of the list the row waits at home.
         if (move!.outside && !move!.target) move!.to = move!.from;
-        const offset = layoutMove(move!);
-        move!.row.style.transform = offset ? `translateY(${offset}px)` : '';
+        move!.row.style.transform = transformOf(layoutMove(move!));
         placePill(move!);
         return;
       }
+    }
+    if (move!.grid) {
+      trackOnGrid(move!);
+      return;
     }
     const self = move!.slots[move!.from];
     const offset = move!.y + window.scrollY - move!.startY;
@@ -789,6 +849,42 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
     move!.to = Math.min(Math.max(to, move!.min), move!.max);
     layoutMove(move!);
     move!.row.style.transform = `translateY(${offset}px)`;
+  }
+
+  /**
+   * A card follows the pointer both ways, and takes the place of the card
+   * whose place its centre is nearest (feature G, G.2), as a row in a
+   * list takes the place its centre has passed: ≡ is at a card's corner,
+   * so the gap opens under the card, not under the pointer. A gap between
+   * cards, or the empty end of the last line, counts as the nearest card.
+   * Places are the cards' own, not where they have slid to, so the gap
+   * does not run away from the card.
+   * @param move
+   */
+  function trackOnGrid(move: Move) {
+    const self = move.slots[move.from];
+    const offset = {
+      x: move.x + window.scrollX - move.startX,
+      y: move.y + window.scrollY - move.startY,
+    };
+    const x = self.left + self.width / 2 + offset.x;
+    const y = self.top + self.height / 2 + offset.y;
+    // The nearest line first, then the nearest card on it: the empty end
+    // of a line is that line's, however near the line above.
+    let to = move.to;
+    let nearest = {dx: Infinity, dy: Infinity};
+    for (let i = move.min; i <= move.max; i++) {
+      const slot = move.slots[i];
+      const dx = Math.max(slot.left - x, 0, x - slot.left - slot.width);
+      const dy = Math.max(slot.top - y, 0, y - slot.top - slot.height);
+      if (dy < nearest.dy || (dy === nearest.dy && dx < nearest.dx)) {
+        nearest = {dx, dy};
+        to = i;
+      }
+    }
+    move.to = to;
+    layoutMove(move);
+    move.row.style.transform = transformOf(offset);
   }
 
   function isDragEvent(event: PointerEvent): boolean {
