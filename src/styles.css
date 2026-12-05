@@ -3222,16 +3222,17 @@ body {
     --pfp-card-gap: 12px;
   }
 
-  /* The top line: tick, type, then bell and pin at the right end; the
-     title, its chips and address; the memo; the foot: date, buttons and
-     the handle, under a line. A line of cards is as tall as its tallest,
-     and the foot stays at the bottom. */
+  /* The top line: tick, type, then pin and bell at the right end, in
+     the table's order, so Tab goes left to right (G.2, user decision
+     2026-12-05); the title, its chips and address; the memo; the foot:
+     date, buttons and the handle, under a line. A line of cards is as
+     tall as its tallest, and the foot stays at the bottom. */
   .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row {
     display: grid;
     grid-template-columns: auto auto minmax(0, 1fr) auto auto;
     grid-template-rows: auto auto auto 1fr auto;
     grid-template-areas:
-      "select type . watch pin"
+      "select type . pin watch"
       "title title title title title"
       "memo memo memo memo memo"
       ". . . . ."
@@ -3250,6 +3251,16 @@ body {
      tells either from the card in all four themes (dark and
      halloween_night give the card's own colour), so the link colour is
      mixed in. */
+  /* A folder has no bell: its pin keeps the card's right end. */
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-folder-row {
+    grid-template-areas:
+      "select type . watch pin"
+      "title title title title title"
+      "memo memo memo memo memo"
+      ". . . . ."
+      "added added added actions handle";
+  }
+
   .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-folder-row {
     background-color: color-mix(
       in srgb, var(--card-background-color) 93%, var(--link-color));
