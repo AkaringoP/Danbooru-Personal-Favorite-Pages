@@ -92,6 +92,12 @@ const message = (pfp) => {
   const shown = pfp.$('.pfp-popover-message');
   return shown.hidden ? '' : shown.textContent;
 };
+/** @return {string} What shows: the text read to screen readers only left out. */
+function shownText(element) {
+  const copy = element.cloneNode(true);
+  for (const hidden of copy.querySelectorAll('.pfp-live')) hidden.remove();
+  return copy.textContent;
+}
 const hints = (pfp) => pfp.$$('.pfp-popover-keys > span')
     .filter((hint) => !hint.hidden).map((hint) => hint.textContent);
 
@@ -219,13 +225,18 @@ test('typing at the top looks in every folder, in the list\'s order, and ' +
   type(pfp, '/');
   assert.deepEqual(titlesOf(pfp),
       ['Loose A', 'Artist one', 'Topic nine', 'Loose B']);
-  const named = optionsOf(pfp).map((option) =>
-    option.querySelector('.pfp-option-in')?.textContent ?? null);
+  const named = optionsOf(pfp).map((option) => {
+    const label = option.querySelector('.pfp-option-in');
+    return label ? shownText(label) : null;
+  });
   assert.deepEqual(named, [null, 'Art', 'Art', null]);
   const label = optionsOf(pfp)[1].querySelector('.pfp-option-in');
   assert.equal(label.title, 'In the folder Art');
+  // A screen reader reads the folder apart from the address.
   assert.equal(optionsOf(pfp)[1].querySelector('.pfp-option-url').textContent,
-      'Art/artists/1');
+      'In the folder Art,/artists/1');
+  assert.deepEqual([...label.querySelectorAll('.pfp-live')]
+      .map((each) => each.textContent), ['In the folder ', ',']);
   assert.deepEqual(hints(pfp).slice(0, 2), ['↑↓ select', '→ into folder']);
   // No folder is listed, so → moves in the text.
   assert.equal(press(pfp, 'ArrowRight').defaultPrevented, false);
@@ -333,8 +344,8 @@ test('typed before the list is read: the panel stays at the top and ' +
       ['Loose A', 'Artist one', 'Topic nine', 'Loose B']);
 });
 
-test('the New group spans every folder at the top, naming each, and ' +
-    'holds a folder\'s own inside it; a folder sums NEW and stale',
+test('the New group spans every folder, at the top and in a folder, ' +
+    'naming each but the one on view; a folder sums NEW and stale',
 async () => {
   const now = Date.now();
   const pages = [
@@ -360,21 +371,20 @@ async () => {
     'Loose B', 'Loose C', 'Tag gardening']);
   const group = pfp.$('.pfp-option-group');
   assert.deepEqual([...group.querySelectorAll('.pfp-option-in')]
-      .map((each) => each.textContent), ['Art']);
+      .map(shownText), ['Art']);
   const art = optionsOf(pfp).find((option) =>
     option.classList.contains('pfp-option-folder'));
   assert.deepEqual([...art.querySelectorAll('.pfp-status')]
       .map((each) => each.textContent), ['1 NEW', '1 stale']);
   assert.equal(art.getAttribute('aria-label'),
       'Art, folder, 3 pages, 1 NEW, 1 stale');
-  // Inside, only its own, unnamed.
+  // Inside, the same group: the navbar's dot speaks for every folder.
   art.click();
-  await waitFor(() => titlesOf(pfp)[0] === 'Artist one' &&
-    titlesOf(pfp).length === 4);
+  await waitFor(() => titlesOf(pfp).length === 5);
   assert.deepEqual(titlesOf(pfp),
-      ['Artist one', 'Artist one', 'Topic nine', 'Gone post']);
-  assert.equal(pfp.$('.pfp-option-group .pfp-option-in'), null);
-  assert.equal(pfp.$$('.pfp-option-group .pfp-option').length, 1);
+      ['Artist one', 'Loose C', 'Artist one', 'Topic nine', 'Gone post']);
+  assert.equal(pfp.$('.pfp-option-group .pfp-option-in'), null,
+      'the folder on view and no folder go unnamed');
 });
 
 test('a folder renamed while the panel is in it shows its new name',
@@ -517,4 +527,167 @@ test('in the drawer, a panel opened in a folder has no entry of its own: ' +
   assert.equal(pfp.window.history.length, length);
   pfp.window.history.back();
   await waitFor(() => pfp.$('.pfp-popover') === null);
+});
+
+test('a double click or tap on a folder goes into it and opens nothing; ' +
+    'a held Enter opens nothing either', async () => {
+  const pfp = await open();
+  await openPanel(pfp, ROOT);
+  const click = (target, detail) => {
+    const event = new pfp.window.MouseEvent('click',
+        {bubbles: true, cancelable: true, detail});
+    target.dispatchEvent(event);
+    return event;
+  };
+  click(optionsOf(pfp)[1], 1);
+  assert.deepEqual(titlesOf(pfp), ['Artist one', 'Topic nine']);
+  // The second click lands on the page the redraw put under it.
+  assert.equal(click(optionsOf(pfp)[0], 2).defaultPrevented, true);
+  assert.equal(picked(pfp), 'Artist one');
+  // All, twice: out once, and nothing under the second opens.
+  const all = path(pfp).querySelector('.pfp-popover-back');
+  click(all, 1);
+  assert.equal(click(optionsOf(pfp)[0], 2).defaultPrevented, true);
+  assert.deepEqual(titlesOf(pfp), ROOT);
+  await settle(5);
+  assert.deepEqual(pfp.navigations, []);
+
+  // Enter on a folder, held: its repeats open nothing.
+  press(pfp, 'Enter');
+  assert.deepEqual(titlesOf(pfp), ['Artist one', 'Topic nine']);
+  assert.equal(press(pfp, 'Enter', {repeat: true}).defaultPrevented, true);
+  await settle(5);
+  assert.deepEqual(pfp.navigations, []);
+  // A keyboard's click (detail 0) still opens at once: the link's own.
+  assert.equal(click(optionsOf(pfp)[1], 0).defaultPrevented, false);
+});
+
+test('past the rows shown, a folder is found by its name: listed first ' +
+    'when typed, and entered with the filter cleared', async () => {
+  const folders = Array.from({length: 60}, (_, i) => ({
+    id: `f-${i}`, name: `Folder ${i}`, sortOrder: 10000 + i * 1000,
+  }));
+  const pfp = await open({folders, pages: [
+    {url: '/posts?tags=a', title: 'Loose A', sortOrder: 1000},
+    {url: '/artists/1', title: 'Folder 55 artist', folderId: 'f-55',
+      sortOrder: 100},
+  ]});
+  press(pfp, 'KeyL', {shiftKey: true});
+  await waitFor(() => optionsOf(pfp).length === 50);
+  assert.equal(message(pfp), '…and 11 more (refine the filter)');
+  type(pfp, 'folder 55');
+  assert.deepEqual(titlesOf(pfp), ['Folder 55', 'Folder 55 artist']);
+  assert.ok(optionsOf(pfp)[0].classList.contains('pfp-option-folder'));
+  press(pfp, 'Enter');
+  assert.equal(filter(pfp).value, '');
+  assert.deepEqual(titlesOf(pfp), ['Folder 55 artist']);
+  assert.equal(pfp.$('.pfp-popover .pfp-live[role="status"]').textContent,
+      'Folder 55: 1 page');
+  press(pfp, 'ArrowLeft');
+  assert.equal(pfp.$('.pfp-popover .pfp-live[role="status"]').textContent,
+      'All pages');
+});
+
+test('in a folder, Manage goes to the folder on the list page', async () => {
+  const pfp = await open();
+  await openPanel(pfp, ROOT);
+  const manage = pfp.$('.pfp-popover-manage');
+  assert.equal(manage.getAttribute('href'), '/favorite_pages');
+  press(pfp, 'ArrowDown');
+  press(pfp, 'Enter');
+  assert.equal(manage.getAttribute('href'), '/favorite_pages?folder=f-art');
+  assert.equal(manage.textContent, 'Manage (2) →');
+  press(pfp, 'ArrowLeft');
+  assert.equal(manage.getAttribute('href'), '/favorite_pages');
+  assert.equal(manage.textContent, 'Manage (4) →');
+});
+
+test('a pinned folder comes first and shows its pin; the page being ' +
+    'viewed at the top says so too', async () => {
+  const pfp = await open({
+    folders: [{...SAMPLE.folders[0], pinned: true}, SAMPLE.folders[1]],
+    pages: SAMPLE.pages,
+  }, {url: `${SITE}/posts?tags=b`});
+  await openPanel(pfp, ['Art', 'Loose A', 'Loose B', 'Tag gardening']);
+  const art = optionsOf(pfp)[0];
+  assert.ok(art.querySelector('.pfp-option-pin:not(.pfp-option-pin-off)'));
+  assert.ok(pfp.$('.pfp-popover-list.pfp-has-pinned'));
+  assert.equal(picked(pfp), 'Loose B');
+  assert.equal(optionsOf(pfp)[2].querySelector('.pfp-option-here')
+      .textContent, 'This page');
+});
+
+test('a folder merged away while the panel is in it: the panel follows ' +
+    'it into the folder it went into', async () => {
+  const pfp = await open();
+  await openPanel(pfp, ROOT);
+  press(pfp, 'ArrowDown');
+  press(pfp, 'Enter');
+  const requestToPromise = pfp.probe('requestToPromise');
+  await pfp.probe('withStore')('folders', 'readwrite', async (store) => {
+    const art = await requestToPromise(store.get('f-art'));
+    await requestToPromise(store.put({...art, name: '', deletedAt: Date.now(),
+      mergedInto: 'f-tags'}));
+  });
+  pfp.probe('notifyPagesChanged')();
+  await waitFor(() => filter(pfp).placeholder === 'Filter Tag gardening');
+  assert.deepEqual(titlesOf(pfp), ['Artist one', 'Topic nine']);
+});
+
+test('in the drawer, a folder removed while the panel is in it takes its ' +
+    'entry away: the next Back closes the drawer', async () => {
+  const pfp = await open(SAMPLE, {phone: true});
+  let pops = 0;
+  pfp.window.addEventListener('popstate', () => pops++);
+  pfp.$('#main-menu .pfp-nav-panel').click();
+  await waitFor(() => titlesOf(pfp).join('|') === ROOT.join('|'));
+  optionsOf(pfp)[1].click();
+  await pfp.probe('removeFolder')(1, 'f-art');
+  pfp.probe('notifyPagesChanged')();
+  await waitFor(() => pops === 1);
+  assert.deepEqual(titlesOf(pfp), ['Loose A', 'Loose B', 'Tag gardening']);
+  assert.ok(pfp.$('.pfp-drawer'));
+  pfp.window.history.back();
+  await waitFor(() => pfp.$('.pfp-popover') === null);
+});
+
+test('in the drawer, presses quicker than the history keep its count: ' +
+    'All twice, and Back jumping two entries', async () => {
+  // All, then Close before All's popstate, is checked in headless Chrome:
+  // jsdom works out every queued traversal from where the history stood
+  // before any of them ran, so two backs asked at once go back one.
+  const pfp = await open(SAMPLE, {phone: true});
+  let pops = 0;
+  pfp.window.addEventListener('popstate', () => pops++);
+  const start = pfp.window.history.length;
+  const openDrawer = async () => {
+    pfp.$('#main-menu .pfp-nav-panel').click();
+    await waitFor(() => titlesOf(pfp).join('|') === ROOT.join('|'));
+  };
+  const all = () => path(pfp).querySelector('.pfp-popover-back').click();
+
+  // All twice: out of the folder once, the drawer open.
+  await openDrawer();
+  optionsOf(pfp)[1].click();
+  all();
+  all();
+  await waitFor(() => pops === 1);
+  await settle(5);
+  assert.ok(pfp.$('.pfp-drawer'));
+  assert.deepEqual(titlesOf(pfp), ROOT);
+  pfp.window.history.back();
+  await waitFor(() => pfp.$('.pfp-popover') === null);
+  await waitFor(() => pops === 2);
+
+  // Back's long press, two entries at once: closed, nothing more taken.
+  await openDrawer();
+  optionsOf(pfp)[1].click();
+  assert.deepEqual(titlesOf(pfp), ['Artist one', 'Topic nine']);
+  pfp.window.history.go(-2);
+  await waitFor(() => pfp.$('.pfp-popover') === null);
+  await settle(5);
+  assert.equal(pops, 3);
+  await openDrawer();
+  assert.equal(pfp.window.history.length, start + 1, 'back where it began');
+  assert.deepEqual(pfp.navigations, []);
 });

@@ -1000,14 +1000,37 @@ body {
   color: var(--pfp-muted-text-color);
 }
 
-.pfp-option-count {
-  flex: none;
-  color: var(--pfp-muted-text-color);
-  font-size: 0.8em;
+/* The name and the counts share the line while the name keeps 6em; past
+   that the counts go under it, at the right (F.6 review: at 320px large
+   counts left the name no room at all). */
+.pfp-option-name-line {
+  display: flex;
+  flex: 1 1 0%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
 }
 
-.pfp-option-head > .pfp-status {
+.pfp-popover .pfp-option-folder .pfp-option-title {
+  min-width: min(6em, 100%);
+}
+
+.pfp-option-sums {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.pfp-option-sums > * {
+  flex: none;
+}
+
+.pfp-option-count {
+  color: var(--pfp-muted-text-color);
+  font-size: 0.8em;
 }
 
 /* At the top a page's folder comes before its address, as on the list
@@ -2652,7 +2675,8 @@ body {
 /* Dropping pages on folders (feature F, F.5d; F-11, F-17, F-20; mock-ups
    11 and 12). */
 
-/* Said to screen readers only: what a drag of pages does. */
+/* Said to screen readers only: what a drag of pages does, where the
+   panel went, a page's folder before its address. */
 .pfp-live {
   position: absolute;
   width: 1px;
