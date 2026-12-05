@@ -690,11 +690,12 @@ test('clearing the box after an error clears the error', async () => {
   assert.equal(apply(pfp).disabled, true);
 });
 
-test('a file over 20 MB is refused before it is read', async () => {
+test('a file over 20 MB of text is refused before it is read', async () => {
   const pfp = await openImport();
   let read = false;
   const file = makeFile(pfp, '{}', 'huge.json');
-  Object.defineProperty(file, 'size', {value: 20 * 1024 * 1024 + 1});
+  // 20 MiB of characters is at most three times as many bytes.
+  Object.defineProperty(file, 'size', {value: 3 * 20 * 1024 * 1024 + 1});
   file.text = () => {
     read = true;
     return Promise.resolve('{}');
@@ -707,6 +708,22 @@ test('a file over 20 MB is refused before it is read', async () => {
       'This file is too large (over 20 MB).');
   assert.equal(read, false);
   assert.equal(apply(pfp).disabled, true);
+});
+
+test('a file over 20 MB in bytes but not in characters is read', async () => {
+  // A list in Hangul or kana takes up to three bytes a character: an
+  // account's own Backup under the limit could be 47 MB (worst-case
+  // check, 2026-12-05).
+  const pfp = await openImport();
+  const file = makeFile(pfp, exportText([{url: '/posts?tags=dog',
+    title: '개 사진'}], {user_id: 2}), 'big.json');
+  Object.defineProperty(file, 'size', {value: 47 * 1024 * 1024});
+  const input = pfp.$('input[type="file"]');
+  Object.defineProperty(input, 'files', {value: [file]});
+  input.dispatchEvent(new pfp.window.Event('change', {bubbles: true}));
+  await waitFor(() => pfp.$('.pfp-import-counts')?.textContent);
+  assert.equal(error(pfp).hidden, true);
+  assert.equal(apply(pfp).disabled, false);
 });
 
 test('entries left out are reported with their reasons', async () => {

@@ -35,12 +35,11 @@ import {
   getAllForUser,
   getFoldersForUser,
   pinnedPlace,
-  requireRoomFor,
+  revivePages,
   storedFolderAt,
   targetFolder,
   tombstonePages,
   topSortOrder,
-  untouchedRemovals,
 } from './scope';
 
 export {getAllForUser};
@@ -550,25 +549,9 @@ export function restorePages(
   userId: UserId,
   removal: Removal,
 ): Promise<number> {
-  return withStore(STORE_PAGES, 'readwrite', async store => {
-    const now = Math.max(Date.now(), removal.at + 1);
-    const back = await untouchedRemovals(
-      store,
-      userId,
-      removal.pages,
-      removal.at,
-    );
-    if (!back.length) return 0;
-    await requireRoomFor(store, userId, back.length);
-    await Promise.all(
-      back.map(page =>
-        requestToPromise(
-          store.put(withWatch({...page, deletedAt: null, updatedAt: now})),
-        ),
-      ),
-    );
-    return back.length;
-  });
+  return withStore(STORE_PAGES, 'readwrite', store =>
+    revivePages(store, userId, removal),
+  );
 }
 
 /**

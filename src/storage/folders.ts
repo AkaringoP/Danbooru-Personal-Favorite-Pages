@@ -38,6 +38,7 @@ import {
   makeFolder,
   pinnedPlace,
   requireRoomFor,
+  revivePages,
   tombstonePages,
   topSortOrder,
   untouchedRemovals,
@@ -600,89 +601,144 @@ export function dropFolders(
 export function restoreFolder(
   userId: UserId,
   removal: FolderRemoval,
-): Promise<{folder: ActiveFolder | null; pages: number; full?: true}> {
+): Promise<FolderRestore> {
+  return withStores(
+    [STORE_PAGES, STORE_FOLDERS],
+    'readwrite',
+    (store, folders) => reviveFolder(store, folders, userId, removal),
+  );
+}
+
+/** What restoreFolder answers. */
+export interface FolderRestore {
+  /** The live folder the pages are in now; null for none. */
+  folder: ActiveFolder | null;
+  /** How many pages came back. */
+  pages: number;
+  /** The folder found no room (FOLDER_LIMIT) and stayed removed. */
+  full?: true;
+}
+
+/**
+ * restoreFolder's work, inside the caller's transaction.
+ * @param store The pages store.
+ * @param folders The folders store.
+ * @param userId
+ * @param removal
+ * @return As restoreFolder.
+ */
+async function reviveFolder(
+  store: IDBObjectStore,
+  folders: IDBObjectStore,
+  userId: UserId,
+  removal: FolderRemoval,
+): Promise<FolderRestore> {
+  if (removal.folder.userId !== userId) return {folder: null, pages: 0};
+  const now = Math.max(Date.now(), removal.at + 1);
+  const all = await getFoldersForUser(folders, userId);
+  const id = removal.folder.id;
+  const stored = all.find(folder => folder.id === id);
+  const key = folderNameKey(removal.folder.name);
+  const holder = all.find(
+    folder =>
+      isActiveFolder(folder) &&
+      folder.id !== id &&
+      folderNameKey(folder.name) === key,
+  );
+  const back = await untouchedRemovals(
+    store,
+    userId,
+    removal.pages,
+    removal.at,
+  );
+  await requireRoomFor(store, userId, back.length);
+  // Where the pages go: the folder they read as in, when a sync brought
+  // it back or merged it into another; else the live folder holding its
+  // name (F-8), at the top of it, unpinned, as a move puts them; else the
+  // folder itself, back as it was; else (synced over) none.
+  const live = resolveFolder(byId(all), id);
+  let home: ActiveFolder | null = null;
+  let placed = false;
+  let full = false;
+  if (live !== null) {
+    home = liveFolder(all, live);
+  } else if (holder && isActiveFolder(holder)) {
+    home = holder;
+    placed = true;
+  } else if (
+    stored?.deletedAt === removal.at &&
+    stored.updatedAt === removal.at
+  ) {
+    if (all.filter(isActiveFolder).length >= FOLDER_LIMIT) {
+      // No room for the folder: its pages still come back, at the top
+      // of no folder, rather than stay removed (final review FR15).
+      full = true;
+      placed = true;
+    } else {
+      home = {...removal.folder, updatedAt: now};
+      await requestToPromise(folders.put(home));
+    }
+  }
+  // In the order they stood: pinned first, then by place.
+  const ordered = placed
+    ? [...back].sort(
+        (a, b) =>
+          Number(isPinned(b)) - Number(isPinned(a)) ||
+          a.sortOrder - b.sortOrder,
+      )
+    : back;
+  const top = placed ? await topSortOrder(store, folders, userId) : 0;
+  await Promise.all(
+    ordered.map((page, i) => {
+      const revived = {...page, deletedAt: null, updatedAt: now};
+      return requestToPromise(
+        store.put(
+          withWatch(
+            placed
+              ? withFolder(
+                  {
+                    ...revived,
+                    sortOrder: top - (ordered.length - 1 - i) * SORT_STEP,
+                    pinned: false,
+                  },
+                  home ? home.id : null,
+                  now,
+                )
+              : revived,
+          ),
+        ),
+      );
+    }),
+  );
+  return {folder: home, pages: back.length, ...(full ? {full} : {})};
+}
+
+/**
+ * Undoes removeEntries in one transaction: each folder as restoreFolder
+ * puts it back, then the other pages as restorePages does. A failure (the
+ * list full, say) puts nothing back, so Undo is all or nothing, as the
+ * removal was.
+ * @param userId
+ * @param removal What removeEntries answered.
+ * @return Each folder's answer, in the removal's order, and how many of
+ *     the other pages came back.
+ */
+export function restoreEntries(
+  userId: UserId,
+  removal: EntriesRemoval,
+): Promise<{folders: FolderRestore[]; pages: number}> {
   return withStores(
     [STORE_PAGES, STORE_FOLDERS],
     'readwrite',
     async (store, folders) => {
-      if (removal.folder.userId !== userId) return {folder: null, pages: 0};
-      const now = Math.max(Date.now(), removal.at + 1);
-      const all = await getFoldersForUser(folders, userId);
-      const id = removal.folder.id;
-      const stored = all.find(folder => folder.id === id);
-      const key = folderNameKey(removal.folder.name);
-      const holder = all.find(
-        folder =>
-          isActiveFolder(folder) &&
-          folder.id !== id &&
-          folderNameKey(folder.name) === key,
-      );
-      const back = await untouchedRemovals(
-        store,
-        userId,
-        removal.pages,
-        removal.at,
-      );
-      await requireRoomFor(store, userId, back.length);
-      // Where the pages go: the folder they read as in, when a sync brought
-      // it back or merged it into another; else the live folder holding its
-      // name (F-8), at the top of it, unpinned, as a move puts them; else the
-      // folder itself, back as it was; else (synced over) none.
-      const live = resolveFolder(byId(all), id);
-      let home: ActiveFolder | null = null;
-      let placed = false;
-      let full = false;
-      if (live !== null) {
-        home = liveFolder(all, live);
-      } else if (holder && isActiveFolder(holder)) {
-        home = holder;
-        placed = true;
-      } else if (
-        stored?.deletedAt === removal.at &&
-        stored.updatedAt === removal.at
-      ) {
-        if (all.filter(isActiveFolder).length >= FOLDER_LIMIT) {
-          // No room for the folder: its pages still come back, at the top
-          // of no folder, rather than stay removed (final review FR15).
-          full = true;
-          placed = true;
-        } else {
-          home = {...removal.folder, updatedAt: now};
-          await requestToPromise(folders.put(home));
-        }
+      const answers: FolderRestore[] = [];
+      for (const each of removal.folders) {
+        answers.push(await reviveFolder(store, folders, userId, each));
       }
-      // In the order they stood: pinned first, then by place.
-      const ordered = placed
-        ? [...back].sort(
-            (a, b) =>
-              Number(isPinned(b)) - Number(isPinned(a)) ||
-              a.sortOrder - b.sortOrder,
-          )
-        : back;
-      const top = placed ? await topSortOrder(store, folders, userId) : 0;
-      await Promise.all(
-        ordered.map((page, i) => {
-          const revived = {...page, deletedAt: null, updatedAt: now};
-          return requestToPromise(
-            store.put(
-              withWatch(
-                placed
-                  ? withFolder(
-                      {
-                        ...revived,
-                        sortOrder: top - (ordered.length - 1 - i) * SORT_STEP,
-                        pinned: false,
-                      },
-                      home ? home.id : null,
-                      now,
-                    )
-                  : revived,
-              ),
-            ),
-          );
-        }),
-      );
-      return {folder: home, pages: back.length, ...(full ? {full} : {})};
+      return {
+        folders: answers,
+        pages: await revivePages(store, userId, removal.pages),
+      };
     },
   );
 }

@@ -28,10 +28,10 @@ import {
   removeEntries,
   removeFolder,
   renameFolder,
+  restoreEntries,
   restoreFolder,
   undoMove,
 } from '../storage/folders';
-import {restorePages} from '../storage/pages';
 import {noteRecentFolder} from '../storage/settings';
 import {askToConfirm} from '../ui/confirm';
 import {describeError, isMobileLayout, makeElement} from '../ui/dom';
@@ -764,13 +764,21 @@ export async function removeEntriesAsked(
     const gonePages =
       removal.pages.pages.length +
       removal.folders.reduce((sum, each) => sum + each.pages.length, 0);
+    // A folder another tab or a sync removed while the question was open
+    // is passed over; the words say only what this removal took.
+    const named = [
+      goneFolders === 1
+        ? `the folder "${removal.folders[0].folder.name}"`
+        : goneFolders
+          ? countOf(goneFolders, 'folder')
+          : '',
+      gonePages ? countOf(gonePages, 'saved page') : '',
+    ].filter(Boolean);
     showToast(
-      `Removed ${
-        goneFolders === 1 && removal.folders[0]
-          ? `the folder "${removal.folders[0].folder.name}"`
-          : countOf(goneFolders, 'folder')
-      }${gonePages ? ` and ${countOf(gonePages, 'saved page')}` : ''}.`,
-      goneFolders || gonePages
+      named.length
+        ? `Removed ${named.join(' and ')}.`
+        : 'Nothing to remove: they were removed meanwhile.',
+      named.length
         ? {
             action: {
               label: 'Undo',
@@ -799,23 +807,24 @@ async function undoEntriesShown(
   userId: UserId,
   removal: EntriesRemoval,
 ): Promise<void> {
-  let folders = 0;
-  let pages = 0;
-  let allPages = removal.pages.pages.length;
+  let answer: Awaited<ReturnType<typeof restoreEntries>>;
   try {
-    for (const each of removal.folders) {
-      allPages += each.pages.length;
-      const back = await restoreFolder(userId, each);
-      if (back.folder?.id === each.folder.id) folders++;
-      pages += back.pages;
-    }
-    pages += await restorePages(userId, removal.pages);
+    // One transaction: all of it comes back, or none (a full list).
+    answer = await restoreEntries(userId, removal);
   } catch (err) {
     console.error(LOG_PREFIX, err);
     showToast(describeError(err), {error: true});
-    notifyPagesChanged();
     return;
   }
+  const folders = answer.folders.filter(
+    (back, i) => back.folder?.id === removal.folders[i].folder.id,
+  ).length;
+  const full = answer.folders.filter(back => back.full).length;
+  const pages =
+    answer.pages + answer.folders.reduce((sum, back) => sum + back.pages, 0);
+  const allPages =
+    removal.pages.pages.length +
+    removal.folders.reduce((sum, each) => sum + each.pages.length, 0);
   const allFolders = removal.folders.length;
   if (!folders && !pages) {
     showToast('Could not undo: they changed since they were removed.', {
@@ -831,12 +840,22 @@ async function undoEntriesShown(
     allFolders ? part(folders, allFolders, 'folder') : '',
     allPages ? part(pages, allPages, 'saved page') : '',
   ].filter(Boolean);
-  const whole = folders === allFolders && pages === allPages;
-  showToast(
-    `Put back ${named.join(' and ')}.` +
-      (whole ? '' : ' The others changed since they were removed.'),
-    {long: !whole},
-  );
+  // Folders that found no room (FOLDER_LIMIT) stayed removed; their
+  // pages came back in no folder, as a single folder's Undo says.
+  const noRoom = !full
+    ? ''
+    : ` You have ${FOLDER_LIMIT.toLocaleString('en')} folders, so ` +
+      (full === 1
+        ? 'one could not come back: its pages are in no folder.'
+        : `${full.toLocaleString('en')} could not come back: their ` +
+          'pages are in no folder.');
+  const changed =
+    folders + full === allFolders && pages === allPages
+      ? ''
+      : ' The others changed since they were removed.';
+  showToast(`Put back ${named.join(' and ')}.${noRoom}${changed}`, {
+    long: !!(noRoom || changed),
+  });
   notifyPagesChanged();
 }
 

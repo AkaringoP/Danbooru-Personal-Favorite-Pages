@@ -384,6 +384,44 @@ async () => {
   assert.equal(back.find((r) => r.title === 'Tag wiki').folderId, 'f-tags');
 });
 
+test('a ticked folder removed elsewhere while the question is open is ' +
+    'passed over, and the toast names only what went', async () => {
+  const pfp = await openList(SAMPLE, {confirm: 'manual'});
+  clickTick(pfp, '[Art]');
+  clickTick(pfp, 'Loose B');
+  pfp.$('.pfp-remove-selected').click();
+  await waitFor(() => pfp.$('.pfp-confirm'));
+  // Another tab, or a sync, removes the folder meanwhile.
+  await pfp.probe('removeFolder')(1, 'f-art');
+  pfp.$('.pfp-confirm .pfp-dialog-buttons button').click();
+  await waitFor(() => toast(pfp).startsWith('Removed'));
+  assert.equal(toast(pfp), 'Removed 1 saved page.Undo');
+});
+
+test('Undo of folders and pages puts back what is as the removal left it, ' +
+    'and says what changed', async () => {
+  const pfp = await openList(SAMPLE);
+  clickTick(pfp, '[Art]');
+  clickTick(pfp, 'Loose B');
+  pfp.$('.pfp-remove-selected').click();
+  await waitFor(() => toast(pfp).startsWith('Removed'));
+  // A sync writes over one of the folder's removed pages.
+  const topic = (await storedRecords(pfp))
+      .find((record) => record.url.endsWith('/forum_topics/9'));
+  const requestToPromise = pfp.probe('requestToPromise');
+  await pfp.probe('withStore')('pages', 'readwrite', (store) =>
+    requestToPromise(store.put({...topic, updatedAt: topic.updatedAt + 5})));
+  [...pfp.$('#pfp-toast').querySelectorAll('button')]
+      .find((button) => button.textContent === 'Undo').click();
+  await waitFor(() => toast(pfp).startsWith('Put back'));
+  assert.equal(toast(pfp), 'Put back 1 folder and 2 of 3 saved pages. ' +
+      'The others changed since they were removed.');
+  await waitFor(() => labels(pfp).includes('[Art]'));
+  const back = await storedRecords(pfp);
+  assert.equal(back.find((r) => r.title === 'Artist one').deletedAt, null);
+  assert.ok(back.find((r) => r.url.endsWith('/forum_topics/9')).deletedAt);
+});
+
 test('a filter that lists a folder and a page in it removes the page once',
     async () => {
       const pfp = await openList(SAMPLE, {confirm: 'manual'});

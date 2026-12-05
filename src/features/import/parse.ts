@@ -425,7 +425,12 @@ export function parseImport(
  * @return Its text, refused before reading when too large.
  */
 export function readImportFile(file: File): Promise<string> {
-  if (file.size > IMPORT_MAX_CHARS) {
+  // The limit counts characters (UTF-16 units), the file's size bytes: a
+  // unit is at most three bytes in UTF-8, so a list in Hangul or kana
+  // under the limit can take nearly three times its bytes. parseImport
+  // then holds the text to the limit (worst-case check, 2026-12-05: an
+  // account's own Backup of 20.9M characters was 47 MB, refused here).
+  if (file.size > IMPORT_MAX_CHARS * 3) {
     return Promise.reject(new Error('This file is too large (over 20 MB).'));
   }
   if (file.text) return file.text();

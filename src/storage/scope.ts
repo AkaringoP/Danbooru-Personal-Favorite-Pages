@@ -357,3 +357,35 @@ export async function requireRoomFor(
     throw new Error(FULL_ERROR);
   }
 }
+
+/**
+ * Puts back the tombstones a removal left that are still as it left
+ * them, inside the caller's transaction (restorePages, restoreEntries).
+ * @param store The pages store.
+ * @param userId
+ * @param removal The records as they were, and the removal's time.
+ * @return How many came back.
+ */
+export async function revivePages(
+  store: IDBObjectStore,
+  userId: UserId,
+  removal: {pages: readonly PageRecord[]; at: number},
+): Promise<number> {
+  const now = Math.max(Date.now(), removal.at + 1);
+  const back = await untouchedRemovals(
+    store,
+    userId,
+    removal.pages,
+    removal.at,
+  );
+  if (!back.length) return 0;
+  await requireRoomFor(store, userId, back.length);
+  await Promise.all(
+    back.map(page =>
+      requestToPromise(
+        store.put(withWatch({...page, deletedAt: null, updatedAt: now})),
+      ),
+    ),
+  );
+  return back.length;
+}

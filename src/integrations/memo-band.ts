@@ -120,7 +120,13 @@ function createMemoBand(): MemoBand {
    */
   function fit(): void {
     const fits =
-      !expanded && !memo.includes('\n') && text.scrollWidth <= text.clientWidth;
+      !expanded && !memo.includes('\n') && text.scrollWidth <= room();
+    // Disabled under the focus, the button would drop it to the page:
+    // it waits until the focus leaves (review of the band, 2026-12-05).
+    if (fits && !toggle.disabled && document.activeElement === toggle) {
+      toggle.addEventListener('blur', fit, {once: true});
+      return;
+    }
     toggle.disabled = fits;
     if (fits) {
       toggle.removeAttribute('aria-expanded');
@@ -131,6 +137,18 @@ function createMemoBand(): MemoBand {
         ? 'Show the first line only'
         : 'Show the whole memo';
     }
+  }
+
+  /**
+   * @return The width the shut line has without the ▾: its own while the
+   *     ▾ is hidden, and up to the ▾'s far edge while it shows, so the
+   *     line fits at the same width whichever way the window was going.
+   */
+  function room(): number {
+    if (toggle.disabled) return text.clientWidth;
+    return (
+      more.getBoundingClientRect().right - text.getBoundingClientRect().left
+    );
   }
 
   return {
