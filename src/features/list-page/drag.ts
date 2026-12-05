@@ -88,6 +88,12 @@ interface Move extends MoveStart {
   /** The other rows on view it carries, faded while it moves. */
   carriedRows: HTMLElement[];
   target: Target | null;
+  /**
+   * Above or below the list's rows, over no folder: the row waits at home
+   * and the pill follows; a drop there moves nothing (user request,
+   * 2026-12-05: the lifted row covered the path it was taken to).
+   */
+  outside: boolean;
   pill: HTMLElement | null;
   strip: HTMLElement | null;
 }
@@ -414,6 +420,7 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
       candidates: [],
       carriedRows: [],
       target: null,
+      outside: false,
       pill: null,
       strip: null,
     });
@@ -590,9 +597,9 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
     move.target = next ? {...next, unmark: markTarget(next.element)} : null;
     move.row.classList.toggle(
       'pfp-row-placeholder',
-      move.several || move.target !== null,
+      move.several || move.target !== null || move.outside,
     );
-    if (move.target || move.several) {
+    if (move.target || move.several || move.outside) {
       showPill(move);
     } else if (move.pill) {
       move.pill.hidden = true;
@@ -601,6 +608,37 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
       announce(move.target.where);
     } else {
       announce(move.several ? 'Drop them on a folder.' : 'Not over a folder.');
+    }
+  }
+
+  /**
+   * @param move
+   * @return Whether the pointer is above or below the list's rows, where
+   *     a row has no place to go.
+   */
+  function isOutsideList(move: Move): boolean {
+    const body = move.row.parentElement?.getBoundingClientRect();
+    return body !== undefined && (move.y < body.top || move.y > body.bottom);
+  }
+
+  /**
+   * Out of the list, the row goes home as a faded placeholder and the
+   * pill takes its place under the pointer; back in, the row follows the
+   * pointer again.
+   * @param move
+   * @param outside
+   */
+  function setOutside(move: Move, outside: boolean) {
+    if (move.outside === outside) return;
+    move.outside = outside;
+    if (move.target || move.several) return;
+    move.row.classList.toggle('pfp-row-placeholder', outside);
+    if (outside) {
+      showPill(move);
+      announce('Out of the list: drop on a folder, or nothing moves.');
+    } else if (move.pill) {
+      move.pill.hidden = true;
+      announce('Back in the list.');
     }
   }
 
@@ -724,10 +762,15 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
   function trackPointer() {
     if (move!.filing) {
       aim(move!, aimAt(move!));
-      if (move!.several || move!.target || isOnStrip(move!)) {
+      // The strip lies above the rows too: over no chip, nothing moves.
+      setOutside(
+        move!,
+        move!.target === null && (isOnStrip(move!) || isOutsideList(move!)),
+      );
+      if (move!.several || move!.target || move!.outside) {
         // Into a folder only: the gap stays, the row waits in it, and the
-        // pill follows the pointer. On the strip, whose rows are out of
-        // sight, the gap stays too.
+        // pill follows the pointer. Out of the list the row waits at home.
+        if (move!.outside && !move!.target) move!.to = move!.from;
         const offset = layoutMove(move!);
         move!.row.style.transform = offset ? `translateY(${offset}px)` : '';
         placePill(move!);
@@ -810,9 +853,10 @@ export function createRowDrag(state: ListState, hooks: DragHooks): RowDrag {
       return;
     }
     // Other folder… asks where once the rows are home; several pages
-    // dropped between rows stay where they were (F-17).
-    if (target || several) done.to = done.from;
-    if (!target && several) announce('Not moved.');
+    // dropped between rows, and a page out of the list over no folder,
+    // stay where they were (F-17; user request, 2026-12-05).
+    if (target || several || done.outside) done.to = done.from;
+    if (!target && (several || done.outside)) announce('Not moved.');
     settleMove(done, () => {
       move = null;
       if (target) hooks.drop(ids, target.drop);

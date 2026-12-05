@@ -38,8 +38,9 @@ const ROW_TOP = 100;
 const ROW_HEIGHT = 40;
 
 /**
- * Gives the rows, the strip's chips and the path's top boxes, as a browser
- * lays them out (rows by their place in the table, chips side by side).
+ * Gives the rows, their body, the strip's chips and the path's top boxes,
+ * as a browser lays them out (rows by their place in the table, chips side
+ * by side).
  * @param pfp
  */
 function layOut(pfp) {
@@ -48,6 +49,10 @@ function layOut(pfp) {
     if (this.matches('tbody > tr.pfp-row')) {
       const i = [...this.parentNode.children].indexOf(this);
       return new DOMRect(0, ROW_TOP + ROW_HEIGHT * i, 800, ROW_HEIGHT);
+    }
+    if (this.matches('tbody')) {
+      const rows = this.querySelectorAll(':scope > tr.pfp-row').length;
+      return new DOMRect(0, ROW_TOP, 800, ROW_HEIGHT * rows);
     }
     if (this.matches('.pfp-drop-strip')) return new DOMRect(0, 8, 900, 44);
     if (this.matches('.pfp-drop-chip')) {
@@ -501,8 +506,11 @@ test('on the strip only its chips take a drop: a folder\'s row scrolled ' +
   moveTo(pfp, 850, 45);
   assert.deepEqual(marked(pfp, 'pfp-drop-target'), [],
       'the strip\'s empty end over [Art]\'s middle');
-  assert.equal(pill(pfp).hidden, true);
-  assert.equal(pfp.$('.pfp-live').textContent, 'Not over a folder.');
+  // Out of the list: the pill, which says a drop there moves nothing.
+  assert.equal(pill(pfp).hidden, false);
+  assert.match(pill(pfp).textContent, /Drop on a folder/);
+  assert.equal(pfp.$('.pfp-live').textContent,
+      'Out of the list: drop on a folder, or nothing moves.');
   drop(pfp, 850, 45);
   await settle(5);
   assert.equal(await folderOfTitle(pfp, 'Loose C'), null);
@@ -510,6 +518,45 @@ test('on the strip only its chips take a drop: a folder\'s row scrolled ' +
   assert.deepEqual(labels(pfp),
       ['Loose A', '[Art]', 'Loose B', 'Loose C', '[Tag gardening]'],
       'and it stays in its place');
+});
+
+test('a page lifted out of the list, above or below its rows, waits at ' +
+    'home under the pill, and dropped there moves nothing (user request, ' +
+    '2026-12-05)', async () => {
+  const pfp = await openList(SAMPLE);
+  const row = rowOf(pfp, 'Loose B');
+  lift(pfp, 'Loose B');
+  // Up past Loose A, still in the list: the row follows as ever.
+  moveTo(pfp, 400, ROW_TOP + 5);
+  assert.equal(pill(pfp).hidden, true);
+  assert.equal(row.classList.contains('pfp-row-placeholder'), false);
+  // Above the rows, under the strip: the row goes home, the pill follows.
+  moveTo(pfp, 400, ROW_TOP - 20);
+  assert.equal(pill(pfp).hidden, false);
+  assert.match(pill(pfp).textContent, /Drop on a folder/);
+  assert.equal(row.classList.contains('pfp-row-placeholder'), true);
+  assert.equal(pfp.$('.pfp-live').textContent,
+      'Out of the list: drop on a folder, or nothing moves.');
+  // Back in, then below the last row.
+  moveTo(pfp, 400, ROW_TOP + 5);
+  assert.equal(pill(pfp).hidden, true);
+  assert.equal(row.classList.contains('pfp-row-placeholder'), false);
+  assert.equal(pfp.$('.pfp-live').textContent, 'Back in the list.');
+  moveTo(pfp, 400, ROW_TOP + ROW_HEIGHT * 5 + 30);
+  assert.equal(pill(pfp).hidden, false);
+  drop(pfp, 400, ROW_TOP + ROW_HEIGHT * 5 + 30);
+  await settle(5);
+  assert.equal(pfp.$('.pfp-live').textContent, 'Not moved.');
+  assert.doesNotMatch(toast(pfp), /Moved/);
+  assert.deepEqual(labels(pfp),
+      ['Loose A', '[Art]', 'Loose B', 'Loose C', '[Tag gardening]']);
+  // With no folder there is nowhere to drop: the row moves as ever.
+  const plain = await openList({pages: SAMPLE.pages.filter((p) =>
+    !p.folderId)});
+  lift(plain, 'Loose B');
+  moveTo(plain, 400, ROW_TOP - 20);
+  drop(plain, 400, ROW_TOP - 20);
+  await waitFor(() => labels(plain)[0] === 'Loose B');
 });
 
 test('the list read again during a drag is drawn once the drag ends',
