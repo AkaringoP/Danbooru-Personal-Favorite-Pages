@@ -296,13 +296,13 @@ test('a Sync that would pass the 1,000 folders cannot be applied', async () => {
 });
 
 test('folder removals: a file holds at most 10,000 folder records, the ' +
-    'removals of folders never here are counted, and the records kept ' +
-    'have a ceiling (final review FR2)', async () => {
+    'removals of folders never here are counted, and past 9,000 removals ' +
+    'the oldest go (final review FR2, review of FR2)', async () => {
   const pfp = await openImport();
   const user = {id: 1, name: 'tester'};
-  const removal = (i) => ({id: `folder-gone-${i}`, name: '', sortOrder: i,
-    pinned: false, createdAt: BASE_TIME, updatedAt: BASE_TIME + 5,
-    deletedAt: BASE_TIME + 5});
+  const removal = (i, at = BASE_TIME + 5) => ({id: `folder-gone-${i}`,
+    name: '', sortOrder: 0, pinned: false, createdAt: BASE_TIME,
+    updatedAt: at, deletedAt: at});
   const many = Array.from({length: 10001}, (_, i) => removal(i));
   const flood = pfp.probe('parseImport')(exportText([], {folders: many}),
       user, Date.now());
@@ -314,24 +314,55 @@ test('folder removals: a file holds at most 10,000 folder records, the ' +
   assert.match(preview(pfp),
       /It keeps the removal of 300 folders this browser never had/);
 
-  // Removals kept here and the file's together pass the ceiling.
+  // Removals kept here and the file's together pass 9,000: the newest
+  // stay, wherever they come from.
   const requestToPromise = pfp.probe('requestToPromise');
   await pfp.probe('withStore')('folders', 'readwrite', async (store) => {
     for (let i = 0; i < 500; i++) {
-      await requestToPromise(store.put({...removal(`here-${i}`), userId: 1}));
+      await requestToPromise(store.put(
+          {...removal(`here-${i}`, BASE_TIME + 9), userId: 1}));
     }
   });
-  const text = exportText([], {folders: many.slice(0, 9600)});
+  const file = many.slice(0, 9600).map((each, i) =>
+    i < 1100 ? each : {...each, updatedAt: BASE_TIME + 7,
+      deletedAt: BASE_TIME + 7});
+  const text = exportText([], {folders: file});
   pfp.$('textarea[name="paste"]').value = '';
-  await paste(pfp, text, () => /10,100 folder records/.test(preview(pfp)));
-  assert.match(preview(pfp), /This would keep 10,100 folder records, removals included, over the limit of 10,000/);
-  assert.equal(apply(pfp).disabled, true);
+  await paste(pfp, text, () => /8,500 folders/.test(preview(pfp)));
+  assert.match(preview(pfp),
+      /It keeps the removal of 8,500 folders this browser never had/);
+  assert.equal(pfp.$('.pfp-import-warning').hidden, true, 'no limit passed');
   const parsed = pfp.probe('parseImport')(text, user, Date.now());
-  const error = await pfp.probe('applyImport')(user, parsed,
-      {includeMemos: true, skip: new Set()}).then(() => null,
-      (err) => err.message);
-  assert.equal(error, 'folders full');
-  assert.equal(plain(await pfp.probe('listAllFolders')(1)).length, 500);
+  await pfp.probe('applyImport')(user, parsed,
+      {includeMemos: true, skip: new Set()});
+  const ids = () => pfp.probe('listAllFolders')(1).then((all) =>
+    new Set(plain(all).map((each) => each.id)));
+  let kept = await ids();
+  assert.equal(kept.size, 9000);
+  assert.ok(kept.has('folder-gone-here-0'), 'the newer ones here stay');
+  assert.ok(!kept.has('folder-gone-0'), 'the oldest of the file go');
+  assert.ok(kept.has('folder-gone-1100'));
+
+  // A folder made, then removed: still 9,000 removals, the new one among
+  // them, and the account's own Backup reads.
+  const made = plain(await pfp.probe('createFolder')(1, 'New one'));
+  await pfp.probe('removeFolder')(1, made.id);
+  kept = await ids();
+  assert.equal(kept.size, 9000);
+  assert.ok(kept.has(made.id));
+  const all = await pfp.probe('listAllFolders')(1);
+  const records = await pfp.probe('listAllRecords')(1);
+  const own = pfp.probe('exportData')(user, records,
+      {kind: 'sync', includeMemos: true}, all);
+  const back = pfp.probe('parseImport')(JSON.stringify(own), user,
+      Date.now());
+  assert.equal(back.ok, true, back.error);
+  // The file again: the same ones are let go, nothing to write.
+  const again = pfp.probe('parseImport')(text, user, Date.now());
+  const counts = plain(await pfp.probe('applyImport')(user, again,
+      {includeMemos: true, skip: new Set()}));
+  assert.equal(counts.folders, undefined);
+  assert.equal((await ids()).size, 9000);
 });
 
 test('one id is never both a page and a folder: the file\'s folder under ' +
@@ -362,6 +393,11 @@ test('one id is never both a page and a folder: the file\'s folder under ' +
     folder({id: cats.id, name: 'Twin'}),
     folder({id: 'folder-fine-1', name: 'Fine'}),
   ]});
+  // The preview counts and lists what Apply writes (review of FR18).
+  await paste(pfp, text, previewed(pfp));
+  assert.match(counts(pfp), /1 folder/);
+  assert.match(preview(pfp), /It adds 1 folder:/);
+  assert.doesNotMatch(preview(pfp), /Twin/);
   const parsed = pfp.probe('parseImport')(text, user, Date.now());
   const counted = plain(await pfp.probe('applyImport')(user, parsed,
       {includeMemos: true, skip: new Set()}));
@@ -873,5 +909,74 @@ test('an Add preview names the folder only when it adds something ' +
     {url: '/posts?tags=cat', title: 'Cats again'},
   ], {user_id: 2, user_name: 'noa'}), previewed(pfp));
   assert.match(counts(pfp), /0 to add · 1 already saved/);
-  assert.equal(pfp.$('.pfp-import-into'), null);
+  assert.equal(pfp.$('.pfp-import-into').hidden, true);
 });
+
+test('a Sync preview lists a page its folders\' records take from no ' +
+    'folder into one (review of FR21)', async () => {
+  const pfp = await openImport();
+  const create = pfp.probe('createFolder');
+  const was = plain(await create(1, 'Was'));
+  const here = plain(await create(1, 'Here'));
+  const cats = (await storedRecords(pfp))
+      .find((record) => record.url.endsWith('cat'));
+  await pfp.probe('movePages')(1, [cats.id], was.id);
+  // Was removed here with no merge, so Cats reads as in no folder; the
+  // file, newer, has it merged into Here.
+  const requestToPromise = pfp.probe('requestToPromise');
+  const removed = {...was, name: '', deletedAt: Date.now(),
+    updatedAt: Date.now()};
+  await pfp.probe('withStore')('folders', 'readwrite', (store) =>
+    requestToPromise(store.put(removed)));
+  const later = Date.now() + 1;
+  await paste(pfp, exportText([], {folders: [
+    {...here, userId: undefined},
+    {id: was.id, name: '', sortOrder: 0, pinned: false,
+      createdAt: was.createdAt, updatedAt: later, deletedAt: later,
+      mergedInto: here.id},
+  ]}), previewed(pfp));
+  assert.match(preview(pfp), /It moves into another folder 1 saved page:/);
+  assert.deepEqual(changeLines(pfp).at(-1), [['Cats', 'no folder → Here']]);
+  assert.equal(apply(pfp).disabled, false);
+});
+
+test('a Sync preview says nothing of a page\'s folder when its new folder ' +
+    'id reads as the same folder (review of FR21)', async () => {
+  const pfp = await openImport();
+  const art = plain(await pfp.probe('createFolder')(1, 'Art'));
+  const cats = (await storedRecords(pfp))
+      .find((record) => record.url.endsWith('cat'));
+  await pfp.probe('movePages')(1, [cats.id], art.id);
+  const moved = (await storedRecords(pfp)).find((r) => r.id === cats.id);
+  const later = Date.now() + 1;
+  // Renamed elsewhere, and filed under a folder merged into Art there.
+  await paste(pfp, exportText([
+    syncEntry(cats.id, '/posts?tags=cat', {title: 'Cats 2',
+      sortOrder: moved.sortOrder, createdAt: cats.createdAt,
+      updatedAt: later, folderId: 'folder-gone-1', folderAt: later}),
+  ], {folders: [
+    {id: 'folder-gone-1', name: '', sortOrder: 0, pinned: false,
+      createdAt: BASE_TIME, updatedAt: later, deletedAt: later,
+      mergedInto: art.id},
+  ]}), previewed(pfp));
+  assert.deepEqual(changeLines(pfp)[0], [['Cats → Cats 2', '/posts?tags=cat']]);
+});
+
+test('an Add preview\'s "Into" line follows the ticks (review of FR21)',
+    async () => {
+      const pfp = await openImport();
+      await paste(pfp, exportText([
+        {url: '/pools/1', title: 'Pool one'},
+        {url: '/pools/2', title: 'Pool two'},
+      ], {user_id: 2, user_name: 'noa'}), previewed(pfp));
+      const into = pfp.$('.pfp-import-into');
+      assert.equal(into.hidden, false);
+      assert.equal(into.textContent, 'Into a new folder, Imported');
+      const none = pfp.$$('.pfp-import-select button')
+          .find((each) => each.textContent === 'Select none');
+      none.click();
+      assert.equal(into.hidden, true);
+      assert.equal(apply(pfp).disabled, true);
+      pfp.$$('.pfp-import-list input')[1].click();
+      assert.equal(into.hidden, false);
+    });

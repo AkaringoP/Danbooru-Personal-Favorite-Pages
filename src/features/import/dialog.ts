@@ -2,7 +2,6 @@
 import {
   ENTRY_LIMIT,
   FOLDER_LIMIT,
-  IMPORT_MAX_FOLDERS,
   IMPORT_ADD_CHUNK,
   IMPORT_FOLDER_NAME,
   IMPORT_LIST_MAX,
@@ -30,8 +29,9 @@ import {countOf} from '../../ui/text';
 import {showToast} from '../../ui/toast';
 import {isSyncAllowed, syncTokenFor} from '../sync/connection';
 import {openSyncDialog} from '../sync/onboarding';
-import {applyImport} from './apply';
+import {applyImport, writableFolderEntries} from './apply';
 import {parseImport, readImportFile, ReadImport} from './parse';
+import type {FolderEntry} from './parse';
 import {
   heldImportFolder,
   ImportPlan,
@@ -49,6 +49,9 @@ import {
 
 /** A line of a preview's item: text, or text with names in it. */
 type Line = string | Array<Node | string>;
+
+/** A file read as this account's Backup. */
+type SyncRead = Extract<ReadImport, {mode: 'sync'}>;
 
 /** @return The line's parts. */
 const lineOf = (line: Line): Array<Node | string> =>
@@ -147,6 +150,16 @@ export function openImportDialog(user: User, file: File | null = null) {
   let parsed: ReadImport | null = null;
   let local: PageRecord[] = [];
   let localFolders: FolderRecord[] = [];
+  /** The file's folders Apply would write (writableFolderEntries). */
+  let fileFolders: FolderEntry[] = [];
+  // A Sync's plans for `parsed`, made once it is read (syncPlans).
+  let planned: {
+    of: SyncRead;
+    pages: SyncPlan;
+    folders: FolderPlan | null;
+  } | null = null;
+  // An Add's "Into the folder …" line, shown while a page is ticked.
+  let intoLine: HTMLElement | null = null;
   let readSeq = 0;
   let pasteTimer: ReturnType<typeof setTimeout> | number = 0;
   let busy = false;
@@ -286,9 +299,12 @@ export function openImportDialog(user: User, file: File | null = null) {
     const result = text.trim() ? parseImport(text, user) : null;
     if (result && result.ok) {
       try {
-        [local, localFolders] = await Promise.all([
+        [local, localFolders, fileFolders] = await Promise.all([
           listAllRecords(user.id),
           listAllFolders(user.id),
+          result.mode === 'sync' && result.folders
+            ? writableFolderEntries(user, result.folders)
+            : [],
         ]);
       } catch (err) {
         if (seq !== readSeq) return;
@@ -306,7 +322,7 @@ export function openImportDialog(user: User, file: File | null = null) {
   /** @return The plan for what is shown, on the snapshot. */
   function plan(): ImportPlan {
     return parsed!.mode === 'sync'
-      ? planSync(user.id, local, parsed!.pages, parsed!.folders !== null)
+      ? syncPlans(parsed as SyncRead).pages
       : planAdd(user.id, local, parsed!.pages, {
           includeMemos: memoBox.checked,
           skip,
@@ -319,10 +335,33 @@ export function openImportDialog(user: User, file: File | null = null) {
    * What a Sync preview shows the folders do (feature F), or null for a
    * file from before folders, which leaves them as they are.
    */
-  function folderPlan() {
-    return parsed?.mode === 'sync' && parsed.folders !== null
-      ? planFolders(user.id, localFolders, parsed.folders)
-      : null;
+  function folderPlan(): FolderPlan | null {
+    return parsed?.mode === 'sync' ? syncPlans(parsed).folders : null;
+  }
+
+  /**
+   * A Sync's plans, made once for the file as read: no tick changes them
+   * (review of FR21: the preview made the plan of 5,000 pages three
+   * times, 0.45 s more than once).
+   * @param read
+   * @return Its pages' plan and its folders', null for a file from
+   *     before folders.
+   */
+  function syncPlans(read: SyncRead): {
+    pages: SyncPlan;
+    folders: FolderPlan | null;
+  } {
+    if (planned?.of !== read) {
+      planned = {
+        of: read,
+        pages: planSync(user.id, local, read.pages, read.folders !== null),
+        folders:
+          read.folders !== null
+            ? planFolders(user.id, localFolders, fileFolders)
+            : null,
+      };
+    }
+    return planned;
   }
 
   /**
@@ -345,7 +384,7 @@ export function openImportDialog(user: User, file: File | null = null) {
    * What a Sync's folder records do to the pages whose own records it
    * leaves as they are (final review FR21): the folders it removes with
    * how many pages stay, in no folder, and the pages a removal merged
-   * into another folder since takes there.
+   * into another folder since takes there, from it or from no folder.
    * @param pages The plan of the pages.
    * @param folders The plan of the folders.
    */
@@ -376,14 +415,19 @@ export function openImportDialog(user: User, file: File | null = null) {
       if (!isActive(page) || !now || !isActive(now)) continue;
       const from = was(page.folderId);
       const to = will(now.folderId);
-      if (from === null || from === to) continue;
-      const leaving = gone.get(from);
+      if (from === to) continue;
+      // From no folder too: its record names a folder removed here that
+      // the file has merged into another since (review of FR21).
+      const leaving = from === null ? undefined : gone.get(from);
       if (leaving) {
         if (to === null) leaving.staying++;
-      } else if (!joined.has(from) && !written.has(page.id)) {
+      } else if (
+        (from === null || !joined.has(from)) &&
+        !written.has(page.id)
+      ) {
         moved.push({
           title: page.title,
-          from: before.get(from)!.name,
+          from: from === null ? 'no folder' : before.get(from)!.name,
           to: to === null ? 'no folder' : folders.merged.get(to)!.name,
         });
       }
@@ -442,6 +486,7 @@ export function openImportDialog(user: User, file: File | null = null) {
 
   /** Builds the preview for a newly read export. */
   function show() {
+    intoLine = null;
     if (!parsed) {
       preview.replaceChildren();
       update();
@@ -453,7 +498,7 @@ export function openImportDialog(user: User, file: File | null = null) {
     const nodes = [];
     if (parsed.mode === 'sync') {
       // Sync mode here, so the plan lists the pages it touches.
-      const {added, changed, removed} = plan() as SyncPlan;
+      const {added, changed, removed} = syncPlans(parsed).pages;
       nodes.push(
         line(
           `From ${from}: a Backup of this ` +
@@ -496,12 +541,15 @@ export function openImportDialog(user: User, file: File | null = null) {
         }),
         ...changeList('It changes', changed, ({before, after, fields}) => {
           const other = fields.filter(field => field !== 'folder');
-          const moves = fields.includes('folder')
-            ? arrow(
-                was.of(before.folderId) ?? 'no folder',
-                will.of(after.folderId) ?? 'no folder',
-              )
-            : [];
+          // Its folder id may change for one that reads as the same
+          // folder (a merge): said only when the name does (review of
+          // FR21).
+          const was1 = was.of(before.folderId) ?? 'no folder';
+          const will1 = will.of(after.folderId) ?? 'no folder';
+          const moves =
+            fields.includes('folder') && was1 !== will1
+              ? arrow(was1, will1)
+              : [];
           return [
             before.title === after.title
               ? after.title
@@ -523,7 +571,7 @@ export function openImportDialog(user: User, file: File | null = null) {
         ),
       );
       if (folders) {
-        const effects = folderEffects(plan() as SyncPlan, folders);
+        const effects = folderEffects(syncPlans(parsed).pages, folders);
         nodes.push(
           ...changeList('It adds', folders.added, name => [name], '', 'folder'),
           ...changeList(
@@ -588,22 +636,20 @@ export function openImportDialog(user: User, file: File | null = null) {
         ),
       );
       // Whoever's file it is, the pages go into one folder (F-7, F-14);
-      // said only when there is something to add (final review FR21).
+      // said only while there is something to add (final review FR21),
+      // which update() follows as pages are ticked (its review).
       const held = heldImportFolder(localFolders);
-      if (plan().counts.added > 0) {
-        nodes.push(
-          makeElement('p', {className: 'pfp-import-into'}, [
-            makeIcon('folder'),
-            makeElement(
-              'span',
-              {},
-              held
-                ? ['Into the folder ', bidi(held.name)]
-                : [`Into a new folder, ${IMPORT_FOLDER_NAME}`],
-            ),
-          ]),
-        );
-      }
+      intoLine = makeElement('p', {className: 'pfp-import-into'}, [
+        makeIcon('folder'),
+        makeElement(
+          'span',
+          {},
+          held
+            ? ['Into the folder ', bidi(held.name)]
+            : [`Into a new folder, ${IMPORT_FOLDER_NAME}`],
+        ),
+      ]);
+      nodes.push(intoLine);
       nodes.push(countsLine, limitLine);
       const saved = new Set(local.filter(isActive).map(record => record.url));
       if (parsed.pages.some(page => page.memo && !saved.has(page.url))) {
@@ -693,9 +739,10 @@ export function openImportDialog(user: User, file: File | null = null) {
       applyButton.disabled = true;
       return;
     }
-    const planned = plan();
-    const {counts} = planned;
+    const pages = plan();
+    const {counts} = pages;
     const folders = folderPlan();
+    if (intoLine) intoLine.hidden = parsed.mode !== 'add' || !counts.added;
     const folderCount = folders ? folderChanges(folders) : 0;
     const parts =
       parsed.mode === 'sync'
@@ -719,7 +766,7 @@ export function openImportDialog(user: User, file: File | null = null) {
       parsed.mode === 'sync'
         ? counts.added + counts.updated + counts.removed + folderCount
         : counts.added;
-    const total = savedAfter(local, planned);
+    const total = savedAfter(local, pages);
     const over = total > ENTRY_LIMIT;
     const limit = ENTRY_LIMIT.toLocaleString('en');
     const room = Math.max(0, ENTRY_LIMIT - local.filter(isActive).length);
@@ -730,10 +777,9 @@ export function openImportDialog(user: User, file: File | null = null) {
       counts.added > 0 &&
       !heldImportFolder(localFolders) &&
       localFolders.filter(isActiveFolder).length >= FOLDER_LIMIT;
-    const records = folders ? folders.merged.size : 0;
-    const recordsOver = records > IMPORT_MAX_FOLDERS;
-    const foldersOver =
-      folderTotal > FOLDER_LIMIT || addFolderOver || recordsOver;
+    // The removals past FOLDER_REMOVAL_KEEP are let go (planFolders), so
+    // the records always fit (review of FR2).
+    const foldersOver = folderTotal > FOLDER_LIMIT || addFolderOver;
     limitLine.textContent = over
       ? parsed.mode === 'sync'
         ? `This would make ${total.toLocaleString('en')} pages, over the ` +
@@ -744,15 +790,11 @@ export function openImportDialog(user: User, file: File | null = null) {
         ? `The pages go into a new folder, ${IMPORT_FOLDER_NAME}, but ` +
           `you have ${FOLDER_LIMIT.toLocaleString('en')} folders, the ` +
           'limit. Remove a folder first.'
-        : recordsOver
-          ? `This would keep ${records.toLocaleString('en')} folder ` +
-            'records, removals included, over the limit of ' +
-            `${IMPORT_MAX_FOLDERS.toLocaleString('en')}.`
-          : foldersOver
-            ? `This would make ${folderTotal.toLocaleString('en')} folders, ` +
-              `over the limit of ${FOLDER_LIMIT.toLocaleString('en')}. Remove ` +
-              'some folders first.'
-            : '';
+        : foldersOver
+          ? `This would make ${folderTotal.toLocaleString('en')} folders, ` +
+            `over the limit of ${FOLDER_LIMIT.toLocaleString('en')}. Remove ` +
+            'some folders first.'
+          : '';
     limitLine.hidden = !over && !foldersOver;
     applyButton.disabled = busy || changes === 0 || over || foldersOver;
   }

@@ -748,16 +748,18 @@ function renderSaveDialog(
     };
     try {
       const moved = twin;
+      // Whether the write unpinned it, as stored then (review of FR24).
+      const report = {unpinned: false};
       if (isEdit) {
-        await updatePage(user.id, existing.id, fields);
+        await updatePage(user.id, existing.id, fields, report);
       } else if (moved) {
         // The twin's record takes this URL: its place, pin and dates stay.
-        await updatePage(user.id, moved.page.id, fields);
+        await updatePage(user.id, moved.page.id, fields, report);
       } else {
         await savePage(user.id, fields);
       }
       const unwatched = !watchNote.hidden;
-      const unpinned = unpins();
+      const {unpinned} = report;
       close();
       const into =
         folder.name === null

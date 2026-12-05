@@ -539,3 +539,26 @@ test('a folder removed while the dialog is open: the choice goes back to ' +
   assert.equal(kept.folderId, art.id);
   assert.equal(kept.folderAt, page.folderAt, 'not moved');
 });
+
+test('"No longer pinned" says what the move did to the page as stored, ' +
+    'pinned or unpinned meanwhile in another tab (review of FR24)',
+async () => {
+  for (const pinnedMeanwhile of [true, false]) {
+    const pfp = await ready();
+    const art = plain(await pfp.probe('createFolder')(1, 'Art'));
+    const tags = plain(await pfp.probe('createFolder')(1, 'Tags'));
+    const page = plain(await pfp.probe('savePage')(1,
+        {url: PAGE_URL, title: 'Touhou', folderId: art.id}));
+    if (!pinnedMeanwhile) await pfp.probe('setPagePinned')(1, page.id, true);
+    await openDialog(pfp);
+    await waitFor(() => !button(pfp, 'Update').disabled);
+    await pfp.probe('setPagePinned')(1, page.id, pinnedMeanwhile);
+    choose(pfp, tags.id);
+    button(pfp, 'Update').click();
+    await waitFor(() => pfp.$('#pfp-dialog') === null);
+    assert.equal(toast(pfp), pinnedMeanwhile ?
+      'Updated. Moved to "Tags". No longer pinned.' :
+      'Updated. Moved to "Tags".');
+    assert.equal((await saved(pfp)).get(PAGE_URL).pinned, false);
+  }
+});

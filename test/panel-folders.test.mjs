@@ -884,3 +884,98 @@ test('→ goes into the folder picked only from the end of the text; with ' +
   assert.equal(filter(pfp).value, '');
   assert.deepEqual(titlesOf(pfp), ['Artist one', 'Topic nine']);
 });
+
+test('a double click on a folder whose second half lands on the backdrop, ' +
+    'the panel having shrunk, closes nothing (review of FR6)', async () => {
+  const pfp = await open();
+  await openPanel(pfp, ROOT);
+  clickAt(pfp, optionsOf(pfp)[1], 1);
+  const backdrop = pfp.$('.pfp-popover-overlay');
+  const pressBackdrop = (detail, x = 40, y = 120) => {
+    backdrop.dispatchEvent(new pfp.window.MouseEvent('pointerdown',
+        {bubbles: true, clientX: x, clientY: y}));
+    return clickAt(pfp, backdrop, detail, x, y);
+  };
+  pressBackdrop(2);
+  assert.ok(pfp.$('.pfp-popover'), 'still open');
+  assert.deepEqual(titlesOf(pfp), ['Artist one', 'Topic nine']);
+  // Elsewhere, it closes as ever.
+  pressBackdrop(1, 600, 700);
+  assert.equal(pfp.$('.pfp-popover'), null);
+});
+
+test('in the drawer, All and other folders do nothing once a page from a ' +
+    'folder has taken the drawer\'s place and loads (review of FR22)',
+async () => {
+  const pfp = await open(SAMPLE, {phone: true});
+  let pops = 0;
+  pfp.window.addEventListener('popstate', () => pops++);
+  await openDrawer(pfp);
+  optionsOf(pfp)[1].click();
+  optionsOf(pfp)[0].click();
+  await waitFor(() => pfp.navigations.length === 1);
+  const length = pfp.window.history.length;
+  // The page loads; All and a folder tapped meanwhile.
+  path(pfp).querySelector('.pfp-popover-back').click();
+  press(pfp, 'ArrowLeft', {target: filter(pfp)});
+  type(pfp, 'tag');
+  press(pfp, 'Enter', {target: filter(pfp)});
+  await settle(5);
+  assert.equal(pops, 1);
+  assert.equal(pfp.window.history.length, length);
+  assert.deepEqual(pfp.navigations,
+      [{method: 'replace', url: `${SITE}/artists/1`}]);
+  assert.ok(pfp.$('.pfp-drawer'));
+});
+
+test('in the drawer, Forward into a folder merged away since goes into ' +
+    'the one it went into (review of FR22)', async () => {
+  const pfp = await open(SAMPLE, {phone: true});
+  let pops = 0;
+  pfp.window.addEventListener('popstate', () => pops++);
+  await openDrawer(pfp);
+  optionsOf(pfp)[1].click();
+  pfp.window.history.back();
+  await waitFor(() => pops === 1);
+  const requestToPromise = pfp.probe('requestToPromise');
+  await pfp.probe('withStore')('folders', 'readwrite', async (store) => {
+    const art = await requestToPromise(store.get('f-art'));
+    await requestToPromise(store.put({...art, name: '', deletedAt: Date.now(),
+      mergedInto: 'f-tags'}));
+  });
+  pfp.probe('notifyPagesChanged')();
+  await waitFor(() => titlesOf(pfp).length === 3);
+  pfp.window.history.forward();
+  await waitFor(() => pops === 2);
+  await settle(5);
+  assert.equal(filter(pfp).placeholder, 'Filter Tag gardening');
+  assert.deepEqual(titlesOf(pfp), ['Artist one', 'Topic nine']);
+  assert.equal(live(pfp), 'Tag gardening: 2 pages');
+  pfp.window.history.back();
+  await waitFor(() => pops === 3);
+  assert.deepEqual(titlesOf(pfp), ['Loose A', 'Loose B', 'Tag gardening']);
+});
+
+test('typed in a folder, another folder\'s name lists that folder first ' +
+    'under "In other folders"; entered, Back and Forward know it (review ' +
+    'of FR11)', async () => {
+  const pfp = await open(SAMPLE, {phone: true});
+  let pops = 0;
+  pfp.window.addEventListener('popstate', () => pops++);
+  await openDrawer(pfp);
+  optionsOf(pfp)[1].click();
+  type(pfp, 'garden');
+  const group = pfp.$('.pfp-option-group-others');
+  assert.ok(group);
+  assert.deepEqual(titlesOf(pfp), ['Tag gardening']);
+  assert.ok(optionsOf(pfp)[0].classList.contains('pfp-option-folder'));
+  press(pfp, 'Enter', {target: filter(pfp)});
+  assert.equal(filter(pfp).placeholder, 'Filter Tag gardening');
+  assert.equal(filter(pfp).value, '');
+  pfp.window.history.back();
+  await waitFor(() => pops === 1);
+  assert.deepEqual(titlesOf(pfp), ROOT);
+  pfp.window.history.forward();
+  await waitFor(() => pops === 2);
+  assert.equal(filter(pfp).placeholder, 'Filter Tag gardening');
+});

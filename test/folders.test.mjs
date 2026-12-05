@@ -184,6 +184,71 @@ test('a folder name compares without the characters that cannot be seen, ' +
       'a mark on a letter makes another name, kept as typed');
 });
 
+test('a name\'s key leaves out every character a font draws as nothing, ' +
+    'but not what makes an emoji another picture (review of FR14)',
+async () => {
+  const {pfp, create} = storage();
+  const key = pfp.probe('folderNameKey');
+  // Khmer's and Mongolian's invisible ones.
+  for (const unseen of ['\u17b4', '\u17b5', '\u180b', '\u180d', '\u180f']) {
+    assert.equal(key(`Art${unseen}`), key('art'), JSON.stringify(unseen));
+  }
+  // A family is one picture, three people three; a flag of England is
+  // not a black flag.
+  const family = '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}';
+  assert.notEqual(key(family), key('\u{1f468}\u{1f469}\u{1f467}'));
+  assert.equal(key('\u{1f468}\u{1f3fb}\u200d\u{1f469}'),
+      '\u{1f468}\u{1f3fb}\u200d\u{1f469}', 'a skin tone before the joiner');
+  assert.equal(key('\u2764\ufe0f\u200d\u{1f525}'), '\u2764\u200d\u{1f525}',
+      'U+FE0F goes, the joiner stays');
+  const england = '\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}' +
+    '\u{e007f}';
+  assert.notEqual(key(england), key('\u{1f3f4}'));
+  // A joiner that joins no emoji still goes.
+  assert.equal(key('A\u200drt'), key('Art'));
+  await create(family);
+  assert.equal((await create('\u{1f468}\u{1f469}\u{1f467}')).name,
+      '\u{1f468}\u{1f469}\u{1f467}');
+  await create('\u{1f3f4}');
+  assert.equal((await create(england)).name, england);
+  assert.equal((await refusal(create('\u17b4'))).message, 'folder name empty');
+});
+
+test('a page moved into the head of a long chain of merges lands in the ' +
+    'live folder at its end (review of FR1)', async () => {
+  const {pfp, create, save, fn} = storage();
+  const end = await create('End');
+  const requestToPromise = pfp.probe('requestToPromise');
+  const n = 100;
+  await pfp.probe('withStore')('folders', 'readwrite', async (store) => {
+    for (let i = 0; i < n; i++) {
+      await requestToPromise(store.put({id: `link-${i}`, userId: 1, name: '',
+        sortOrder: 0, pinned: false, createdAt: 1, updatedAt: 5,
+        deletedAt: 5, mergedInto: i < n - 1 ? `link-${i + 1}` : end.id}));
+    }
+  });
+  const page = await save({url: at('/posts?tags=a'), title: 'A',
+    folderId: 'link-0'});
+  assert.equal(page.folderId, end.id);
+  const edited = await fn('updatePage')(1, page.id, {folderId: null});
+  assert.equal(edited.folderId, undefined);
+  const back = await fn('updatePage')(1, page.id, {folderId: 'link-3'});
+  assert.equal(back.folderId, end.id);
+});
+
+test('a folder of the file merged here into one of its name is counted as ' +
+    'merged, not as a removal kept to pass on (review of FR2)', async () => {
+  const {pfp} = storage();
+  const folder = (id, name, createdAt, deletedAt = null) => ({id, name,
+    sortOrder: 0, pinned: false, createdAt, updatedAt: createdAt,
+    deletedAt});
+  const plan = pfp.probe('planFolders')(1,
+      [{...folder('here-art', 'Art', 1), userId: 1}],
+      [folder('file-art', 'art', 5), folder('file-gone', '', 2, 3)]);
+  assert.deepEqual(plain(plan.joined), [{name: 'art', into: 'Art'}]);
+  assert.equal(plan.kept, 1, 'the file\'s own removal only');
+});
+
 test('a chain of folders merged into one another resolves at once, and a ' +
     'loop resolves to none (final review FR1)', async () => {
   const {pfp} = storage();

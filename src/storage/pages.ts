@@ -336,6 +336,9 @@ async function placedIn(
  * @param changes `folderId`: the folder it goes into, null for none
  *     (feature F): to the top of it, unpinned, as savePage moves one.
  *     `folderName`, in place of `folderId`: as savePage takes it.
+ * @param report Told whether the write unpinned the page (a move does),
+ *     as stored at that moment, not as the caller last read it (review
+ *     of FR24: a pin set in another tab meanwhile).
  * @return The stored record.
  */
 export async function updatePage(
@@ -349,6 +352,7 @@ export async function updatePage(
     folderId?: string | null;
     folderName?: string;
   },
+  report?: {unpinned: boolean},
 ): Promise<PageRecord> {
   const newUrl =
     changes.url === undefined ? null : requireSavableUrl(changes.url);
@@ -387,6 +391,7 @@ export async function updatePage(
       const stored = withWatch(withTagMemo(next, changes.tagMemo));
       if (sameContent(record, stored)) return record;
       await requestToPromise(store.put(stored));
+      if (report) report.unpinned = isPinned(record) && !isPinned(stored);
       return stored;
     },
   );

@@ -20,6 +20,7 @@ import {
   folderNameKey,
   folderResolver,
   isActiveFolder,
+  removalsPastKeep,
 } from '../model/folder';
 import {
   isActive,
@@ -82,9 +83,16 @@ export async function topSortOrder(
 }
 
 /**
+ * Merges a chain is followed through a record at a time; a longer one (a
+ * file can make one thousands long) is read whole instead (review of
+ * FR1: 9,998 reads one after another took 170 ms an edit).
+ */
+const CHAIN_READS = 16;
+
+/**
  * The live folder an id leads to (itself, or the one it was merged into),
  * read a record at a time rather than the account's folders whole (final
- * review FR12).
+ * review FR12), up to CHAIN_READS.
  * @param folders The folders store.
  * @param userId
  * @param id A folder id; undefined for none.
@@ -98,6 +106,11 @@ export async function storedFolderAt(
   const seen = new Set<string>();
   let at = id;
   while (at !== undefined && !seen.has(at)) {
+    if (seen.size === CHAIN_READS) {
+      const all = byId(await getFoldersForUser(folders, userId));
+      const live = folderResolver(all)(at);
+      return live === null ? null : (all.get(live) as ActiveFolder);
+    }
     seen.add(at);
     const folder: FolderRecord | undefined = await requestToPromise(
       folders.get(at),
@@ -107,6 +120,23 @@ export async function storedFolderAt(
     at = folder.mergedInto;
   }
   return null;
+}
+
+/**
+ * Lets the oldest folder removals go past FOLDER_REMOVAL_KEEP
+ * (removalsPastKeep), after a write that made one (review of FR2).
+ * @param folders The folders store.
+ * @param all The account's folders as the write left them.
+ */
+export async function keepRemovalsInBounds(
+  folders: IDBObjectStore,
+  all: Iterable<FolderRecord>,
+): Promise<void> {
+  await Promise.all(
+    removalsPastKeep(all).map(folder =>
+      requestToPromise(folders.delete(folder.id)),
+    ),
+  );
 }
 
 /**

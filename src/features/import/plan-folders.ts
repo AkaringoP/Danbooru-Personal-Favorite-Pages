@@ -6,6 +6,7 @@ import {
   folderNameKey,
   folderResolver,
   isActiveFolder,
+  removalsPastKeep,
 } from '../../model/folder';
 import {isPinned} from '../../model/record';
 import type {UserId} from '../../model/user';
@@ -15,6 +16,11 @@ import type {FolderEntry} from './parse';
 export type FolderPlan = {
   /** The folders to write, as they are to be stored. */
   puts: FolderRecord[];
+  /**
+   * Ids of folders here to delete: the oldest removals past
+   * FOLDER_REMOVAL_KEEP (removalsPastKeep; review of FR2).
+   */
+  drops: string[];
   /** Every folder of the account after the merge, by id. */
   merged: Map<string, FolderRecord>;
   /** Names of folders the merge adds here. */
@@ -173,6 +179,7 @@ export function planFolders(
   const merged = new Map(own);
   const plan: FolderPlan = {
     puts: [],
+    drops: [],
     merged,
     added: [],
     renamed: [],
@@ -189,6 +196,15 @@ export function planFolders(
     merged.set(entry.id, mine && !changedLater(theirs, mine) ? mine : theirs);
   }
   mergeNames(merged);
+  // At most FOLDER_REMOVAL_KEEP removals stay, the newest, whoever merges.
+  for (const folder of removalsPastKeep(merged.values())) {
+    merged.delete(folder.id);
+    const mine = own.get(folder.id);
+    if (!mine) continue;
+    plan.drops.push(folder.id);
+    if (isActiveFolder(mine)) plan.removed.push(mine.name);
+  }
+  const fileHas = new Map(incoming.map(entry => [entry.id, entry]));
   const resolve = folderResolver(merged);
   for (const folder of merged.values()) {
     const mine = own.get(folder.id);
@@ -196,7 +212,16 @@ export function planFolders(
     const [was, is] = [mine, folder].map(
       each => each !== undefined && isActiveFolder(each),
     );
-    if (!mine && !is) {
+    const theirs = fileHas.get(folder.id);
+    if (!mine && !is && theirs && theirs.deletedAt === null) {
+      // The file's own folder, merged here into one of its name (review
+      // of FR2: counted as a removal kept to pass on).
+      const into = resolve(folder.id);
+      plan.joined.push({
+        name: theirs.name,
+        into: into === null ? '' : merged.get(into)!.name,
+      });
+    } else if (!mine && !is) {
       plan.kept++;
     } else if (!was && !is) {
       if (mine!.mergedInto !== folder.mergedInto) plan.repointed++;

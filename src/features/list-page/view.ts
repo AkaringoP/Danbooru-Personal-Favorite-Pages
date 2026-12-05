@@ -1092,6 +1092,19 @@ export function createListView(
   }
 
   /**
+   * @param id A folder's.
+   * @return How many of the list's pages are in it, as it is read now
+   *     (its row's count may be older).
+   */
+  function pagesIn(id: string): number {
+    let pages = 0;
+    for (const page of state.pages) {
+      if (folderOfPage(state, page) === id) pages++;
+    }
+    return pages;
+  }
+
+  /**
    * A folder's row at the top of the list (F-5): its name, which opens
    * it, how many pages it holds and how many of them show NEW or need a
    * look; its pin, its type and when it was made. No tick: a folder is not
@@ -1202,7 +1215,8 @@ export function createListView(
             className: 'pfp-icon-button pfp-remove',
             title: 'Remove',
             'aria-label': `Remove the folder "${folder.name}"`,
-            onclick: () => void removeFolderAsked(user.id, folder),
+            onclick: () =>
+              void removeFolderAsked(user.id, folder, pagesIn(folder.id)),
           },
           [makeIcon('remove')],
         ),
@@ -1545,7 +1559,7 @@ export function createListView(
             enabled: true,
             run: () => {
               rowMenu.close({restoreFocus: true});
-              void removeFolderAsked(user.id, folder);
+              void removeFolderAsked(user.id, folder, pagesIn(folder.id));
             },
           },
         ]
@@ -1618,7 +1632,9 @@ export function createListView(
    * the keyboard goes back to that row's button, or to the row in its
    * place when it left this page; the button it came from was replaced
    * with the row (final review FR25: the focus fell to the page). Only
-   * when nothing else took the focus meanwhile.
+   * when nothing else took the focus meanwhile. A row in its place that
+   * does not show that button (a folder's ⋯ on a PC) takes the focus on
+   * the first that can (review of FR25).
    * @param id
    * @param place Its place among the rows when the window opened.
    * @param button Which of the row's buttons.
@@ -1631,8 +1647,15 @@ export function createListView(
     const row =
       rows.find(each => each.dataset.id === id) ??
       (place < 0 ? undefined : rows[Math.min(place, rows.length - 1)]);
-    const target = row?.querySelector<HTMLElement>(button);
-    target?.focus({preventScroll: true});
+    if (!row) return;
+    // A control that is not shown does not take the focus.
+    for (const target of [
+      row.querySelector<HTMLElement>(button),
+      ...row.querySelectorAll<HTMLElement>('input, button, a[href]'),
+    ]) {
+      target?.focus({preventScroll: true});
+      if (target && document.activeElement === target) return;
+    }
   }
 
   /**

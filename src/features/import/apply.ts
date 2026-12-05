@@ -4,7 +4,6 @@ import {
   FOLDER_LIMIT,
   FOLDERS_FULL_ERROR,
   FULL_ERROR,
-  IMPORT_MAX_FOLDERS,
   LOG_PREFIX,
   STORE_FOLDERS,
   STORE_PAGE_STATE,
@@ -62,6 +61,24 @@ async function writableFolders(
     console.warn(LOG_PREFIX, 'import: folder ids taken on this browser');
   }
   return entries.filter((_, i) => !blocked[i]);
+}
+
+/**
+ * The file's folders Apply would write (writableFolders), read without a
+ * write transaction, so the preview counts and lists what Apply does
+ * (review of FR18).
+ * @param user
+ * @param entries
+ */
+export function writableFolderEntries(
+  user: User,
+  entries: FolderEntry[],
+): Promise<FolderEntry[]> {
+  return withStores(
+    [STORE_PAGES, STORE_FOLDERS],
+    'readonly',
+    (pages, folders) => writableFolders(pages, folders, user, entries),
+  );
 }
 
 /**
@@ -131,7 +148,8 @@ export async function applyImport(
   if (
     !first.pages.puts.length &&
     !first.pages.deletes.length &&
-    !first.folders?.puts.length
+    !first.folders?.puts.length &&
+    !first.folders?.drops.length
   ) {
     return counted(first);
   }
@@ -150,11 +168,7 @@ export async function applyImport(
       );
       const plan = whole.pages;
       if (savedAfter(local, plan) > ENTRY_LIMIT) throw new Error(FULL_ERROR);
-      if (
-        whole.folders &&
-        (foldersAfter(whole.folders) > FOLDER_LIMIT ||
-          whole.folders.merged.size > IMPORT_MAX_FOLDERS)
-      ) {
+      if (whole.folders && foldersAfter(whole.folders) > FOLDER_LIMIT) {
         throw new Error(FOLDERS_FULL_ERROR);
       }
       // An Add's folder, made with its pages (F-14).
@@ -166,11 +180,14 @@ export async function applyImport(
         await requestToPromise(folderStore.add(into.folder));
       }
       if (whole.folders) {
-        await Promise.all(
-          whole.folders.puts.map(folder =>
+        await Promise.all([
+          ...whole.folders.drops.map(id =>
+            requestToPromise(folderStore.delete(id)),
+          ),
+          ...whole.folders.puts.map(folder =>
             requestToPromise(folderStore.put(folder)),
           ),
-        );
+        ]);
       }
       const own = new Map(local.map(record => [record.id, record]));
       const ownByUrl = new Map(local.map(record => [record.url, record]));

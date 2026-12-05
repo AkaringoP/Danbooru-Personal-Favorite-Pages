@@ -34,6 +34,7 @@ import {requestToPromise, withStore, withStores} from './db';
 import {
   getAllForUser,
   getFoldersForUser,
+  keepRemovalsInBounds,
   makeFolder,
   pinnedPlace,
   requireRoomFor,
@@ -53,29 +54,6 @@ export function listFolders(userId: UserId): Promise<ActiveFolder[]> {
 export function listAllFolders(userId: UserId): Promise<FolderRecord[]> {
   return withStore(STORE_FOLDERS, 'readonly', store =>
     getFoldersForUser(store, userId),
-  );
-}
-
-/**
- * How many saved pages a removal of the folder would take now, read when
- * it is asked about rather than when its row was drawn (final review
- * FR16).
- * @param userId
- * @param id
- * @return The count; throws FOLDER_GONE_ERROR when the folder is not live.
- */
-export function countFolderPages(userId: UserId, id: string): Promise<number> {
-  return withStores(
-    [STORE_PAGES, STORE_FOLDERS],
-    'readonly',
-    async (store, folders) => {
-      const all = await getFoldersForUser(folders, userId);
-      liveFolder(all, id);
-      const resolve = folderResolver(byId(all));
-      return (await getAllForUser(store, userId)).filter(
-        page => isActive(page) && resolve(page.folderId) === id,
-      ).length;
-    },
   );
 }
 
@@ -414,8 +392,11 @@ async function dropMadeFolder(
     return;
   }
   const now = Math.max(Date.now(), move.at + 1);
-  await requestToPromise(
-    folders.put({...folder, name: '', deletedAt: now, updatedAt: now}),
+  const removal = {...folder, name: '', deletedAt: now, updatedAt: now};
+  await requestToPromise(folders.put(removal));
+  await keepRemovalsInBounds(
+    folders,
+    all.map(each => (each.id === removal.id ? removal : each)),
   );
 }
 
@@ -453,8 +434,11 @@ export function removeFolder(
       const pages = (await getAllForUser(store, userId)).filter(
         page => isActive(page) && resolve(page.folderId) === id,
       );
-      await requestToPromise(
-        folders.put({...folder, name: '', deletedAt: now, updatedAt: now}),
+      const removal = {...folder, name: '', deletedAt: now, updatedAt: now};
+      await requestToPromise(folders.put(removal));
+      await keepRemovalsInBounds(
+        folders,
+        all.map(each => (each.id === id ? removal : each)),
       );
       await tombstonePages(store, state, userId, pages, now);
       return {folder, pages, at: now};
@@ -497,12 +481,20 @@ export function dropFolders(
           folder.updatedAt <= before &&
           !held.has(folder.id),
       );
+      const removals = new Map(
+        gone.map(folder => [
+          folder.id,
+          {...folder, name: '', deletedAt: now, updatedAt: now},
+        ]),
+      );
       await Promise.all(
-        gone.map(folder =>
-          requestToPromise(
-            folders.put({...folder, name: '', deletedAt: now, updatedAt: now}),
-          ),
+        [...removals.values()].map(removal =>
+          requestToPromise(folders.put(removal)),
         ),
+      );
+      await keepRemovalsInBounds(
+        folders,
+        all.map(each => removals.get(each.id) ?? each),
       );
       return gone.length;
     },

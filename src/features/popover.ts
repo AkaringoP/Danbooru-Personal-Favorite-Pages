@@ -411,7 +411,15 @@ function renderPopover(
         pressedBackdrop = event.target === overlay;
       },
       onclick: (event: MouseEvent) => {
-        if (pressedBackdrop && event.target === overlay) close();
+        // The second half of a double click that changed the folder: the
+        // panel may have shrunk from under it (review of FR6).
+        if (
+          pressedBackdrop &&
+          event.target === overlay &&
+          !isSecondPress(event)
+        ) {
+          close();
+        }
       },
     },
     [panel],
@@ -632,12 +640,23 @@ function renderPopover(
    * its name at the top, it opens with the filter cleared.
    */
   function enterFolder(id: string) {
-    // A page is opening: the history is on its way back for it (final
-    // review FR22).
-    if (leaving !== null) return;
+    // A page is opening: the history is on its way back for it, or the
+    // page takes the drawer's entry's place (final review FR22).
+    if (leaving !== null || replacing) return;
     if (depth === 1 && !folderEntry) {
       pushEntry(2, id);
       folderEntry = true;
+    } else if (depth === 2 && folderEntry) {
+      // From one folder into another ("In other folders"): its entry
+      // names the new one, which Forward then brings back.
+      const state: unknown = history.state;
+      history.replaceState(
+        {
+          ...(isRecord(state) ? state : {}),
+          [PANEL_STATE_KEY]: {id: historyId, depth: 2, folder: id},
+        },
+        '',
+      );
     }
     filterInput.value = '';
     showFolder(id);
@@ -647,7 +666,7 @@ function renderPopover(
 
   /** Out to the top, by ←, the path's All; Back on a phone too. */
   function leaveFolder() {
-    if (folderId === null || leaving !== null) return;
+    if (folderId === null || leaving !== null || replacing) return;
     // The folder's history entry goes too.
     if (folderEntry) {
       folderEntry = false;
@@ -703,15 +722,21 @@ function renderPopover(
           ...filterPages(scope, filterInput.value),
         ]
       : topOfList();
-    // Typed in a folder that holds none of it: the pages of the other
-    // folders that match, under their own heading, so Enter still opens
-    // one (final review FR11, user decision 2026-12-05).
-    const elsewhere: ActiveRecord[] =
+    // Typed in a folder that holds none of it: the other folders that
+    // match and their pages, under their own heading, so Enter still
+    // opens one (final review FR11, user decision 2026-12-05); folders by
+    // name first, as at the top (review of FR11).
+    const elsewhere: TopEntry[] =
       folder && typed && !matches.length
-        ? filterPages(
-            allPages().filter(page => pageFolders.get(page.id) !== folder.id),
-            filterInput.value,
-          )
+        ? [
+            ...foldersNamed(filterInput.value).filter(
+              each => each.id !== folder.id,
+            ),
+            ...filterPages(
+              allPages().filter(page => pageFolders.get(page.id) !== folder.id),
+              filterInput.value,
+            ),
+          ]
         : [];
     // Feature C: while nothing is typed, the pages that show NEW come
     // first again: watched pages open only their new items, unread forum
@@ -734,7 +759,9 @@ function renderPopover(
       );
     const others = elsewhere
       .slice(0, POPOVER_LIMIT)
-      .map(page => pageEntry(page, false));
+      .map(entry =>
+        isFolder(entry) ? makeFolderEntry(entry) : pageEntry(entry, false),
+      );
     shown = [...fresh, ...listed, ...others];
     options = shown.map(makeOption);
     const group = (label: string, members: HTMLElement[], className = '') =>
@@ -1231,6 +1258,7 @@ function renderPopover(
       leaving = null;
       if (depth === 1) {
         depth = 0;
+        folderEntry = false;
         replacing = true;
         location.replace(url);
       } else {
@@ -1246,8 +1274,10 @@ function renderPopover(
       // Forward, back into the folder Back came out of; one gone since is
       // stepped over, or the next Back would do nothing (final review
       // FR22).
-      const id = entryMark()?.folder;
-      if (typeof id === 'string' && liveFolders.has(id)) {
+      const mark = entryMark()?.folder;
+      // A folder merged away since: the one it went into, as on opening.
+      const id = typeof mark === 'string' ? resolveFolder(folders, mark) : null;
+      if (id !== null) {
         folderEntry = true;
         filterInput.value = '';
         showFolder(id);
@@ -1281,6 +1311,7 @@ function renderPopover(
     }
     leaving = null;
     depth = 0;
+    folderEntry = false;
     replacing = true;
     location.replace(url);
   }
@@ -1365,19 +1396,27 @@ function renderPopover(
    * @param event
    */
   function holdSecondPress(event: MouseEvent) {
-    const {clientX: x, clientY: y} = event;
-    if (
-      event.detail !== 0 &&
-      movedFrom &&
-      performance.now() - movedAt < BACKDROP_GRACE_MS &&
-      Math.abs(x - movedFrom.x) <= DOUBLE_PRESS_SLOP_PX &&
-      Math.abs(y - movedFrom.y) <= DOUBLE_PRESS_SLOP_PX
-    ) {
+    if (isSecondPress(event)) {
       event.preventDefault();
       event.stopPropagation();
       return;
     }
-    lastPress = {x, y, at: performance.now()};
+    lastPress = {x: event.clientX, y: event.clientY, at: performance.now()};
+  }
+
+  /**
+   * @param event A click.
+   * @return Whether it is the second half of a double click or tap that
+   *     changed the folder: soon after, at the same spot, not a key's.
+   */
+  function isSecondPress(event: MouseEvent): boolean {
+    return (
+      event.detail !== 0 &&
+      movedFrom !== null &&
+      performance.now() - movedAt < BACKDROP_GRACE_MS &&
+      Math.abs(event.clientX - movedFrom.x) <= DOUBLE_PRESS_SLOP_PX &&
+      Math.abs(event.clientY - movedFrom.y) <= DOUBLE_PRESS_SLOP_PX
+    );
   }
 
   function onPointerMove(event: PointerEvent) {
@@ -1488,7 +1527,7 @@ function renderPopover(
   stateRefreshers.add(refresh);
   syncArrivals.add(checkArrivals);
   keepTouches(overlay);
-  panel.addEventListener('click', holdSecondPress, {capture: true});
+  overlay.addEventListener('click', holdSecondPress, {capture: true});
   showOverlay(overlay, false);
   stopFitting = fitToVisualViewport(overlay);
   // Its keys stay its own when the focus has left it (final review R44).

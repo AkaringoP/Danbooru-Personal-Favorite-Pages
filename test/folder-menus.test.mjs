@@ -492,6 +492,40 @@ test('the Move window finds folders by name past 12 of them, Enter takes ' +
   await waitFor(() => toast(pfp) === 'Moved to "Art".Undo');
 });
 
+test('Enter in the Move window\'s field never picks the folder the page is ' +
+    'in, nor anything with the field empty or held down (review of FR4)',
+async () => {
+  const pfp = await openList(manyFolders(11),
+      {url: `${LIST_URL}?folder=f-art`});
+  await waitFor(() => labels(pfp)[0] === 'Artist one');
+  await openPicker(pfp, 'Artist one');
+  const find = dialog(pfp).querySelector('.pfp-folder-find');
+  const nothing = find.nextElementSibling;
+  assert.equal(nothing.getAttribute('role'), 'status');
+  // Held down from the menu item: its repeats pick nothing.
+  type(pfp, find, 'box');
+  assert.equal(press(pfp, 'Enter', {target: find, repeat: true})
+      .defaultPrevented, true);
+  assert.equal(dialog(pfp).querySelector('input:checked'), null);
+  // Art, where the page is, is found but cannot be picked.
+  type(pfp, find, 'art');
+  assert.deepEqual(shownPicks(pfp),
+      ['No folder (Unfiled)', 'Art(now)', 'New folder…']);
+  assert.equal(nothing.hidden, false);
+  assert.equal(nothing.textContent, 'No other folder has that name.');
+  press(pfp, 'Enter', {target: find});
+  assert.equal(dialog(pfp).querySelector('input:checked'), null);
+  assert.equal(primary(pfp).disabled, true);
+  // A folder picked stays when Enter is pressed with nothing typed.
+  type(pfp, find, 'box 2');
+  assert.equal(nothing.hidden, true);
+  press(pfp, 'Enter', {target: find});
+  assert.equal(dialog(pfp).querySelector('input:checked').value, 'f-box-2');
+  type(pfp, find, '');
+  press(pfp, 'Enter', {target: find});
+  assert.equal(dialog(pfp).querySelector('input:checked').value, 'f-box-2');
+});
+
 test('on a phone the Move window\'s field does not take the focus',
     async () => {
       const pfp = await openList(manyFolders(11), {phone: true});
@@ -521,19 +555,27 @@ test('Tab reaches the folders as one stop, past a choice that is off ' +
   assert.equal(pfp.document.activeElement, cancel);
 });
 
-test('a folder\'s ✕ asks with the pages it holds as stored when it is ' +
-    'pressed (final review FR16)', async () => {
-  const pfp = await openList(SAMPLE);
+test('a folder\'s ✕ asks at once with the pages the list has in it, and ' +
+    'the toast says how many went (final review FR16, its review)',
+async () => {
+  const pfp = await openList(SAMPLE, {confirm: 'manual'});
   assert.equal(rowOf(pfp, '[Art]').querySelector('.pfp-folder-count')
       .textContent, '2 pages');
   // Moved in elsewhere; this list has not heard of it yet.
   const id = (await storedRecords(pfp)).find((r) => r.title === 'Loose A').id;
   await pfp.probe('movePages')(1, [id], 'f-art');
-  rowOf(pfp, '[Art]').querySelector('.pfp-remove').click();
+  // A double click asks once, as the button is pressed.
+  const remove = rowOf(pfp, '[Art]').querySelector('.pfp-remove');
+  remove.click();
+  remove.click();
+  const questions = pfp.$$('.pfp-confirm');
+  assert.equal(questions.length, 1);
+  assert.equal(questions[0].querySelector('.pfp-confirm-text').textContent,
+      'Remove the folder "Art" and the 2 saved pages in it?');
+  questions[0].querySelector('.button-danger').click();
   await waitFor(() => toast(pfp) ===
     'Removed the folder "Art" and 3 saved pages.Undo');
-  assert.deepEqual(pfp.dialogs.map((d) => d.message),
-      ['Remove the folder "Art" and the 3 saved pages in it?']);
+  assert.equal(pfp.$$('.pfp-confirm').length, 0);
 });
 
 test('after Move to folder… and Rename the keyboard is back on the list ' +

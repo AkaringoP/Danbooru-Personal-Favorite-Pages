@@ -19,7 +19,6 @@ import {
 import type {UserId} from '../model/user';
 import {notifyPagesChanged} from '../registry';
 import {
-  countFolderPages,
   type FolderRemoval,
   type MoveTarget,
   movePages,
@@ -132,10 +131,16 @@ export function moveToFolder({
             autocomplete: 'off',
             oninput: () => findFolders(),
             onkeydown: (event: KeyboardEvent) => {
-              // Enter takes the first folder found, and does not move.
+              // Enter takes the first folder found that can be picked, and
+              // does not move; with nothing typed, or held down (the press
+              // that opened the window), it changes nothing (review of
+              // FR4).
               if (event.key !== 'Enter' || event.isComposing) return;
               event.preventDefault();
-              const first = folderRadios().find(found);
+              if (event.repeat || !needle()) return;
+              const first = folderRadios().find(
+                radio => !radio.disabled && found(radio),
+              );
               if (first) {
                 pickedByKey = true;
                 first.checked = true;
@@ -146,7 +151,7 @@ export function moveToFolder({
         : null;
     const nothingFound = makeElement('p', {
       className: 'pfp-field-note',
-      text: 'No folder has that name.',
+      role: 'status',
       hidden: true,
     });
     const choices = makeElement(
@@ -193,24 +198,38 @@ export function moveToFolder({
       );
     }
 
+    /** @return What is typed in the find field, as names are compared. */
+    function needle(): string {
+      return folderNameKey(findInput?.value.trim() ?? '');
+    }
+
     /**
      * @param radio A folder's.
      * @return Whether its name holds what is typed in the field.
      */
     function found(radio: HTMLInputElement): boolean {
-      const needle = folderNameKey(findInput?.value.trim() ?? '');
-      return !needle || (nameKeys.get(radio.value) ?? '').includes(needle);
+      const typed = needle();
+      return !typed || (nameKeys.get(radio.value) ?? '').includes(typed);
     }
 
     function findFolders() {
       let left = 0;
+      let here = false;
       for (const radio of folderRadios()) {
         const match = found(radio);
         radio.closest('label')!.hidden = !match && !radio.checked;
-        if (match) left++;
+        // The folder the pages are in now is shown, but cannot be picked.
+        if (match && radio.disabled) here = true;
+        else if (match) left++;
       }
       // Said also while the folder picked, which stays, is not one found.
-      nothingFound.hidden = left > 0;
+      const text = left
+        ? ''
+        : here
+          ? 'No other folder has that name.'
+          : 'No folder has that name.';
+      if (nothingFound.textContent !== text) nothingFound.textContent = text;
+      nothingFound.hidden = !text;
     }
 
     /**
@@ -523,28 +542,48 @@ export function renameFolderAsked(
   });
 }
 
+/** The folders whose removal is being asked about or carried out. */
+const removing = new Set<string>();
+
 /**
  * Remove: asks always, an empty folder too, naming how many pages go with
- * it (F-9), counted as it asks (final review FR16: the count of the row
- * as drawn could be out of date), then removes the folder and its pages,
- * with Undo.
+ * it (F-9) as the list shows them when it is pressed, then removes the
+ * folder and its pages, with Undo; the toast says how many went, which a
+ * tab that has not heard of another's changes may not have shown (review
+ * of FR16: reading the count from the database first held the question
+ * back 0.3–0.4 s at 10,000 pages, and a double click asked twice).
  * @param userId
  * @param folder
- * @return Whether it was removed.
+ * @param pages How many saved pages the list has in it.
+ * @return Whether it was removed; false also while it is being asked
+ *     about already.
  */
 export async function removeFolderAsked(
   userId: UserId,
   folder: ActiveFolder,
+  pages: number,
 ): Promise<boolean> {
-  let pages: number;
+  if (removing.has(folder.id)) return false;
+  removing.add(folder.id);
   try {
-    pages = await countFolderPages(userId, folder.id);
-  } catch (err) {
-    console.error(LOG_PREFIX, err);
-    showToast(describeError(err), {error: true});
-    notifyPagesChanged();
-    return false;
+    return await removeAsked(userId, folder, pages);
+  } finally {
+    removing.delete(folder.id);
   }
+}
+
+/**
+ * removeFolderAsked's question and removal.
+ * @param userId
+ * @param folder
+ * @param pages
+ * @return Whether it was removed.
+ */
+async function removeAsked(
+  userId: UserId,
+  folder: ActiveFolder,
+  pages: number,
+): Promise<boolean> {
   const {confirmed} = await askToConfirm({
     text: pages
       ? `Remove the folder "${folder.name}" and the ` +

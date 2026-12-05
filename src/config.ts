@@ -529,6 +529,14 @@ export const IMPORT_MAX_URL = 8192;
  */
 export const IMPORT_MAX_FOLDERS = 10 * FOLDER_LIMIT;
 /**
+ * Folder removals an account keeps: past them the oldest go
+ * (removalsPastKeep), so that its folder records, FOLDER_LIMIT live ones
+ * included, always fit in its own Backup and synced file (review of FR2:
+ * a file at the limit, then one folder made, left the Backup unreadable
+ * and sync stuck).
+ */
+export const FOLDER_REMOVAL_KEEP = IMPORT_MAX_FOLDERS - FOLDER_LIMIT;
+/**
  * How much of a text field is read before cleaning, as a multiple of its
  * limit in characters: room for characters two code units long and for
  * what cleaning drops, while a field millions of characters long (from a

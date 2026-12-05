@@ -1,7 +1,11 @@
 // Folders (feature F): one level, a page in one folder or none. A folder
 // is a record of its own, so it can be empty, renamed in one write and
 // placed among the account's pages in the custom order.
-import {FOLDER_NAME_MAX, TEXT_READ_FACTOR} from '../config';
+import {
+  FOLDER_NAME_MAX,
+  FOLDER_REMOVAL_KEEP,
+  TEXT_READ_FACTOR,
+} from '../config';
 import {cleanText} from './title';
 import type {UserId} from './user';
 
@@ -36,22 +40,55 @@ export function isActiveFolder(
 
 /**
  * A character a name shows: not whitespace, not an invisible format
- * character (zero-width spaces and joiners, direction marks), not a mark
- * that only combines with another (alone it shows nothing), not a Hangul
- * filler and not the blank braille pattern (final review FR14).
+ * character (zero-width spaces and joiners, direction marks), not one
+ * Unicode lets a font draw as nothing (Default_Ignorable_Code_Point:
+ * Hangul fillers, variation selectors, Khmer and Mongolian ones), not a
+ * mark that only combines with another (alone it shows nothing) and not
+ * the blank braille pattern (final review FR14).
  */
-const SHOWN_CHARACTER = /[^\s\p{Cf}\p{M}\u115f\u1160\u3164\uffa0\u2800]/u;
+const SHOWN_CHARACTER =
+  /[^\s\p{Cf}\p{Default_Ignorable_Code_Point}\p{M}\u2800]/u;
 
 /**
  * What a name's key leaves out: characters that do not show or only
  * change how the one before them is drawn (format characters such as
- * zero-width spaces, joiners, direction marks and soft hyphens; the
- * combining grapheme joiner; variation selectors, as an emoji's U+FE0F),
- * Hangul fillers and the blank braille pattern. Two names that differ by
- * those alone look the same (FR14).
+ * zero-width spaces, joiners, direction marks and soft hyphens; whatever
+ * else Unicode lets a font draw as nothing: the combining grapheme
+ * joiner, variation selectors as an emoji's U+FE0F, Hangul fillers,
+ * Khmer and Mongolian ones) and the blank braille pattern. Two names that
+ * differ by those alone look the same (FR14; review of FR14: Khmer's and
+ * Mongolian's were kept). A joiner between two emoji and the tags of a
+ * flag stay (emojiPart): they make another picture.
  */
-const UNSEEN_CHARACTERS =
-  /[\p{Cf}\u034f\ufe00-\ufe0f\u{e0100}-\u{e01ef}\u115f\u1160\u3164\uffa0\u2800]/gu;
+const UNSEEN_CHARACTERS = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+/** An emoji, with its skin tone or U+FE0F, right before a joiner. */
+const EMOJI_BEFORE =
+  /\p{Extended_Pictographic}(?:[\u{1f3fb}-\u{1f3ff}]|\ufe0f)?$/u;
+/** An emoji right after a joiner. */
+const EMOJI_AFTER = /^\p{Extended_Pictographic}/u;
+/** A flag's tag characters (as England's: a black flag, tags, a cancel). */
+const FLAG_TAG = /[\u{e0020}-\u{e007f}]/u;
+const FLAG_START = /[\u{1f3f4}\u{e0020}-\u{e007f}]$/u;
+
+/**
+ * Whether an unseen character is part of an emoji: a zero-width joiner
+ * between two emoji (a family of three is one picture, three people
+ * three) or a flag's tag. Left out of the key, they would make two names
+ * that look different one (review of FR14).
+ * @param char
+ * @param at Where it is in `name`.
+ * @param name
+ */
+function emojiPart(char: string, at: number, name: string): boolean {
+  const before = name.slice(Math.max(0, at - 4), at);
+  if (char === '\u200d') {
+    return (
+      EMOJI_BEFORE.test(before) && EMOJI_AFTER.test(name.slice(at + 1, at + 3))
+    );
+  }
+  return FLAG_TAG.test(char) && FLAG_START.test(before);
+}
 
 /**
  * A folder's name as it is kept: composed (NFC) so that two ways of
@@ -99,7 +136,11 @@ export function foldersInOrder(
  * @param name A cleaned name.
  */
 export function folderNameKey(name: string): string {
-  return name.replace(UNSEEN_CHARACTERS, '').toLowerCase();
+  return name
+    .replace(UNSEEN_CHARACTERS, (char: string, at: number, whole: string) =>
+      emojiPart(char, at, whole) ? char : '',
+    )
+    .toLowerCase();
 }
 
 /**
@@ -187,6 +228,29 @@ export function foldersInUse(
     }
   }
   return used;
+}
+
+/**
+ * The removals past FOLDER_REMOVAL_KEEP, oldest first (by deletedAt, then
+ * id): what an account lets go of, so that its folder records still fit
+ * in a file at FOLDER_LIMIT live folders (review of FR2). The same for the
+ * same records on every device, so a sync lets the same ones go
+ * everywhere. A page that named one is then in no folder, as after any
+ * purged removal.
+ * @param folders An account's folders, removed ones included.
+ */
+export function removalsPastKeep(
+  folders: Iterable<FolderRecord>,
+): FolderRecord[] {
+  const removals = [...folders].filter(folder => !isActiveFolder(folder));
+  const over = removals.length - FOLDER_REMOVAL_KEEP;
+  if (over <= 0) return [];
+  return removals
+    .sort(
+      (a, b) =>
+        a.deletedAt! - b.deletedAt! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    )
+    .slice(0, over);
 }
 
 /** @return The folders by id. */

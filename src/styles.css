@@ -3533,6 +3533,18 @@ body {
     padding-top: 4px;
   }
 
+  /* And clear of the tap areas that reach over the address line (review
+     of FR9: a tap on the tag's corner pinned the page or opened NEW): the
+     status chips' 25px down from above, the pin's and Memo's up from
+     below. */
+  .pfp-table .pfp-statuses:has(+ .pfp-row-url > .pfp-row-folder) {
+    margin-bottom: 20px;
+  }
+
+  .pfp-table .pfp-row-url:has(> .pfp-row-folder) {
+    margin-bottom: 10px;
+  }
+
   /* R50: Remove selected and Clear, 44px tall and apart; the filter
      44px tall too, as the panel's is. */
   .pfp-page .pfp-bulk-actions button {
