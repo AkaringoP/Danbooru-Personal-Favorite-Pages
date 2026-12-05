@@ -49,6 +49,11 @@ export const FOLDER_NAME_MAX = 170;
 export const FOLDER_LIMIT = 1000;
 /** The error the folder functions throw at FOLDER_LIMIT. */
 export const FOLDERS_FULL_ERROR = 'folders full';
+/**
+ * The error the folder functions throw for a folder that is not the
+ * account's live folder: removed, or never there.
+ */
+export const FOLDER_GONE_ERROR = 'folder not found';
 /** The error createFolder and renameFolder throw for a name left empty. */
 export const FOLDER_NAME_EMPTY_ERROR = 'folder name empty';
 /**

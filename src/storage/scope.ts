@@ -3,11 +3,21 @@
 // custom order, the folder a page may go into, where a pin goes, and
 // removing pages and putting them back. Both storage modules work through
 // here, so neither imports the other.
-import {ENTRY_LIMIT, FULL_ERROR, SORT_STEP} from '../config';
+import {
+  ENTRY_LIMIT,
+  FOLDER_LIMIT,
+  FOLDER_GONE_ERROR,
+  FOLDER_NAME_EMPTY_ERROR,
+  FOLDERS_FULL_ERROR,
+  FULL_ERROR,
+  SORT_STEP,
+} from '../config';
 import {
   ActiveFolder,
   byId,
+  cleanFolderName,
   FolderRecord,
+  folderNameKey,
   isActiveFolder,
   resolveFolder,
 } from '../model/folder';
@@ -20,7 +30,7 @@ import {
 } from '../model/record';
 import {fallbackTitle} from '../model/title';
 import type {UserId} from '../model/user';
-import {requestToPromise} from './db';
+import {newId, requestToPromise} from './db';
 import {putWatchState} from './page-state';
 
 /** @return All page records of the account, tombstones included. */
@@ -85,8 +95,75 @@ export async function targetFolder(
   const all = byId(await getFoldersForUser(folders, userId));
   const live = resolveFolder(all, id);
   const folder = live === null ? undefined : all.get(live);
-  if (!folder || !isActiveFolder(folder)) throw new Error('folder not found');
+  if (!folder || !isActiveFolder(folder)) throw new Error(FOLDER_GONE_ERROR);
   return folder;
+}
+
+/**
+ * Makes an empty folder at the top of the pages in no folder, under the
+ * pinned ones, where a new page goes (Resolved 7).
+ * @param pages The pages store.
+ * @param folders The folders store.
+ * @param userId
+ * @param all The account's folders, removed ones included.
+ * @param name A name cleanFolderName left, free among the live folders.
+ * @param now
+ * @return The stored folder. Throws FOLDERS_FULL_ERROR at FOLDER_LIMIT.
+ */
+export async function makeFolder(
+  pages: IDBObjectStore,
+  folders: IDBObjectStore,
+  userId: UserId,
+  all: readonly FolderRecord[],
+  name: string,
+  now: number,
+): Promise<ActiveFolder> {
+  if (all.filter(isActiveFolder).length >= FOLDER_LIMIT) {
+    throw new Error(FOLDERS_FULL_ERROR);
+  }
+  const folder: ActiveFolder = {
+    id: newId(),
+    userId,
+    name,
+    sortOrder: await topSortOrder(pages, folders, userId),
+    pinned: false,
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+  };
+  await requestToPromise(folders.add(folder));
+  return folder;
+}
+
+/**
+ * The folder a page is to go into when it is named rather than picked
+ * (the save dialog's New folder…, F.4; F-16): the live folder of that
+ * name, letter case aside (F-8), or a new one made as makeFolder makes
+ * it, in the caller's transaction, so a save that fails makes none.
+ * @param pages The pages store.
+ * @param folders The folders store.
+ * @param userId
+ * @param name As typed; cleaned (cleanFolderName).
+ * @param now
+ * @return The folder. Throws FOLDER_NAME_EMPTY_ERROR when nothing is left
+ *     of the name, or FOLDERS_FULL_ERROR.
+ */
+export async function folderNamed(
+  pages: IDBObjectStore,
+  folders: IDBObjectStore,
+  userId: UserId,
+  name: string,
+  now: number,
+): Promise<ActiveFolder> {
+  const clean = cleanFolderName(name);
+  if (!clean) throw new Error(FOLDER_NAME_EMPTY_ERROR);
+  const all = await getFoldersForUser(folders, userId);
+  const key = folderNameKey(clean);
+  const held = all.find(
+    (folder): folder is ActiveFolder =>
+      isActiveFolder(folder) && folderNameKey(folder.name) === key,
+  );
+  return held ?? makeFolder(pages, folders, userId, all, clean, now);
 }
 
 /**

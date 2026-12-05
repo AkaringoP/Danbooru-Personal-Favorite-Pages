@@ -31,6 +31,7 @@ import {canHoldWatch} from '../model/watch';
 import {newId, requestToPromise, withStore, withStores} from './db';
 import {forgetPageState, putWatchState} from './page-state';
 import {
+  folderNamed,
   getAllForUser,
   getFoldersForUser,
   pinnedPlace,
@@ -167,7 +168,9 @@ export async function countPages(userId: UserId): Promise<number> {
  * @param fields `folderId`: the folder it goes into, null for none
  *     (feature F); left out, a new page goes into none and a saved one
  *     stays where it is. A saved page moved to another folder goes to
- *     the top of it, unpinned.
+ *     the top of it, unpinned. `folderName`, in place of `folderId`: the
+ *     folder of that name, made in the same transaction when there is
+ *     none (folderNamed).
  * @return The stored record.
  */
 export async function savePage(
@@ -178,12 +181,14 @@ export async function savePage(
     memo = '',
     tagMemo,
     folderId,
+    folderName,
   }: {
     url: string;
     title: string;
     memo?: string;
     tagMemo?: boolean;
     folderId?: string | null;
+    folderName?: string;
   },
 ): Promise<PageRecord> {
   const cleanUrl = requireSavableUrl(url);
@@ -199,10 +204,13 @@ export async function savePage(
     'readwrite',
     async (store, folders) => {
       const existing = await getRecordByUrl(store, userId, cleanUrl);
-      const target =
-        folderId === undefined
-          ? undefined
-          : await targetFolder(folders, userId, folderId);
+      const target = await chosenFolder(
+        store,
+        folders,
+        userId,
+        {folderId, folderName},
+        now,
+      );
       let record: PageRecord;
       if (existing && isActive(existing)) {
         record = withTagMemo({...existing, ...values, updatedAt: now}, tagMemo);
@@ -260,6 +268,30 @@ export async function savePage(
  * @param pages The pages store.
  * @param folders The folders store.
  * @param userId
+ * @param choice A folder by id (null for none) or by name; neither, none
+ *     chosen.
+ * @param now
+ * @return The live folder chosen, null for none, undefined for no choice.
+ */
+async function chosenFolder(
+  pages: IDBObjectStore,
+  folders: IDBObjectStore,
+  userId: UserId,
+  {folderId, folderName}: {folderId?: string | null; folderName?: string},
+  now: number,
+): Promise<FolderRecord | null | undefined> {
+  if (folderName !== undefined) {
+    return folderNamed(pages, folders, userId, folderName, now);
+  }
+  return folderId === undefined
+    ? undefined
+    : targetFolder(folders, userId, folderId);
+}
+
+/**
+ * @param pages The pages store.
+ * @param folders The folders store.
+ * @param userId
  * @param record An active page.
  * @param target The live folder it is to be in, null for none.
  * @param now
@@ -302,6 +334,7 @@ async function placedIn(
  * @param id
  * @param changes `folderId`: the folder it goes into, null for none
  *     (feature F): to the top of it, unpinned, as savePage moves one.
+ *     `folderName`, in place of `folderId`: as savePage takes it.
  * @return The stored record.
  */
 export async function updatePage(
@@ -313,6 +346,7 @@ export async function updatePage(
     memo?: string;
     tagMemo?: boolean;
     folderId?: string | null;
+    folderName?: string;
   },
 ): Promise<PageRecord> {
   const newUrl =
@@ -343,8 +377,8 @@ export async function updatePage(
       if (changes.memo !== undefined) {
         next.memo = cleanMemo(changes.memo);
       }
-      if (changes.folderId !== undefined) {
-        const target = await targetFolder(folders, userId, changes.folderId);
+      const target = await chosenFolder(store, folders, userId, changes, now);
+      if (target !== undefined) {
         next = await placedIn(store, folders, userId, next, target, now);
       }
       // An address that cannot be watched drops the watch; its starting

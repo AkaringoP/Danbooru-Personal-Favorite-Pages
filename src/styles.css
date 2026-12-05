@@ -97,10 +97,19 @@ body {
 }
 
 .pfp-dialog input[type="text"],
-.pfp-dialog textarea {
+.pfp-dialog textarea,
+.pfp-dialog .pfp-field select {
   box-sizing: border-box;
   width: 100%;
   margin: 0;
+}
+
+/* The Folder choice is pressed, not typed in: a finger's 44px (final
+   review R50). */
+@media (pointer: coarse) {
+  .pfp-dialog .pfp-field select {
+    min-height: 44px;
+  }
 }
 
 .pfp-dialog textarea {

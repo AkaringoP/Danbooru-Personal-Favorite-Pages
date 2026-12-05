@@ -5,6 +5,7 @@
 import {
   FOLDER_EXISTS_ERROR,
   FOLDER_LIMIT,
+  FOLDER_GONE_ERROR,
   FOLDER_NAME_EMPTY_ERROR,
   FOLDERS_FULL_ERROR,
   SORT_STEP,
@@ -29,10 +30,11 @@ import {
   withWatch,
 } from '../model/record';
 import type {UserId} from '../model/user';
-import {newId, requestToPromise, withStore, withStores} from './db';
+import {requestToPromise, withStore, withStores} from './db';
 import {
   getAllForUser,
   getFoldersForUser,
+  makeFolder,
   pinnedPlace,
   requireRoomFor,
   targetFolder,
@@ -94,7 +96,7 @@ function liveFolder(
   id: string,
 ): ActiveFolder {
   const folder = folders.find(candidate => candidate.id === id);
-  if (!folder || !isActiveFolder(folder)) throw new Error('folder not found');
+  if (!folder || !isActiveFolder(folder)) throw new Error(FOLDER_GONE_ERROR);
   return folder;
 }
 
@@ -116,22 +118,7 @@ export function createFolder(
     async (pages, store) => {
       const all = await getFoldersForUser(store, userId);
       const clean = freeName(all, name);
-      if (all.filter(isActiveFolder).length >= FOLDER_LIMIT) {
-        throw new Error(FOLDERS_FULL_ERROR);
-      }
-      const now = Date.now();
-      const folder: ActiveFolder = {
-        id: newId(),
-        userId,
-        name: clean,
-        sortOrder: await topSortOrder(pages, store, userId),
-        pinned: false,
-        createdAt: now,
-        updatedAt: now,
-        deletedAt: null,
-      };
-      await requestToPromise(store.add(folder));
-      return folder;
+      return makeFolder(pages, store, userId, all, clean, Date.now());
     },
   );
 }

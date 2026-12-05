@@ -135,6 +135,44 @@ test('no more than 1,000 live folders', async () => {
       'another account counts its own');
 });
 
+test('a page saved into a folder by name goes into the folder of that ' +
+    'name, or one made in the same write; a save that fails makes none',
+async () => {
+  const {pfp, create, save, fn, records, folders} = storage();
+  const art = await create('Art');
+  const one = await save({url: at('/pools/1'), title: 'One',
+    folderName: ' ART '});
+  assert.equal(one.folderId, art.id, 'letter case aside');
+  const two = await save({url: at('/pools/2'), title: 'Two',
+    folderName: 'Tags'});
+  const tags = (await folders()).find((each) => each.name === 'Tags');
+  assert.equal(two.folderId, tags.id);
+  assert.ok(tags.sortOrder < art.sortOrder, 'made at the top');
+  const moved = await fn('updatePage')(1, one.id, {folderName: 'Forum'});
+  const forum = (await folders()).find((each) => each.name === 'Forum');
+  assert.equal(moved.folderId, forum.id);
+  assert.equal((await refusal(save({url: at('/pools/3'), title: 'Three',
+    folderName: ' ​ '}))).message, 'folder name empty');
+  assert.equal(byUrl(await records(), '/pools/3'), undefined);
+  // A full list refuses a new page after the folder was made in the
+  // write: the write is undone whole.
+  const requestToPromise = pfp.probe('requestToPromise');
+  await pfp.probe('withStore')('pages', 'readwrite', async (store) => {
+    for (let i = 0; i < 9998; i++) {
+      await requestToPromise(store.put({
+        id: `page-${String(i).padStart(5, '0')}`, userId: 1,
+        url: at(`/posts/${i}`), title: `P${i}`, memo: '', type: 'post',
+        sortOrder: i, pinned: false, createdAt: 1, updatedAt: 1,
+        deletedAt: null,
+      }));
+    }
+  });
+  assert.equal((await refusal(save({url: at('/pools/4'), title: 'Four',
+    folderName: 'Never'}))).message, 'list full');
+  assert.deepEqual((await folders()).map((each) => each.name).sort(),
+      ['Art', 'Forum', 'Tags']);
+});
+
 test('a page is saved into a folder; a page in no folder keeps the record ' +
     'v2.4 wrote', async () => {
   const {create, save, records} = storage();

@@ -60,6 +60,25 @@ export function cleanFolderName(value: unknown): string {
 }
 
 /**
+ * @param folders The account's folders.
+ * @return The live ones as the custom order lists them: pinned first
+ *     (Resolved 52), then by place, newer first on a tie, as sortPages
+ *     orders pages.
+ */
+export function foldersInOrder(
+  folders: readonly FolderRecord[],
+): ActiveFolder[] {
+  return folders
+    .filter(isActiveFolder)
+    .sort(
+      (a, b) =>
+        Number(b.pinned === true) - Number(a.pinned === true) ||
+        a.sortOrder - b.sortOrder ||
+        b.createdAt - a.createdAt,
+    );
+}
+
+/**
  * What two names are compared by: one live folder per name, letter case
  * aside, as Danbooru keeps a user's favorite groups (favorite_group.rb at
  * 863ec6c: uniqueness, case_sensitive false).

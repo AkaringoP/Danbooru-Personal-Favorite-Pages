@@ -4,7 +4,10 @@ import GLOBAL_CSS from '../styles.css?inline';
 import {
   BACKDROP_GRACE_MS,
   ENTRY_LIMIT,
+  FOLDER_EXISTS_ERROR,
   FOLDER_LIMIT,
+  FOLDER_GONE_ERROR,
+  FOLDER_NAME_EMPTY_ERROR,
   FOLDERS_FULL_ERROR,
   FULL_ERROR,
   MOBILE_QUERY,
@@ -388,6 +391,13 @@ export function describeError(err: unknown): string {
     return 'Another saved page already uses this URL.';
   }
   if (message === 'page not found') return 'This page was already removed.';
+  if (message === FOLDER_GONE_ERROR) {
+    return 'This folder was removed meanwhile.';
+  }
+  if (message === FOLDER_NAME_EMPTY_ERROR) return 'Give the folder a name.';
+  if (message === FOLDER_EXISTS_ERROR) {
+    return 'Another folder already has this name.';
+  }
   if (message === FULL_ERROR) {
     return (
       `Favorite Pages is full (${ENTRY_LIMIT.toLocaleString('en')} ` +

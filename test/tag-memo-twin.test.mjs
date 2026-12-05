@@ -4,7 +4,7 @@
  * as Danbooru pairs them (danbooru/danbooru bbd9f40 wiki_page.rb:
  * has_one :artist, foreign_key name, primary_key title). Saving one while
  * the other is saved offers Move it here (the saved entry takes this URL,
- * keeping its memo, place and pin) or Cancel; a quick save opens the
+ * keeping its memo, folder, place and pin) or Cancel; a quick save opens the
  * dialog instead. An artist is never saved twice.
  */
 import {test, after} from 'node:test';
@@ -42,7 +42,9 @@ async function openDialog(pfp) {
   await waitFor(() => pfp.$('#pfp-dialog') !== null);
 }
 
-const note = (pfp) => pfp.$('.pfp-field-note');
+// The twin's note; the Folder field's own note comes before it.
+const note = (pfp) => pfp.$$('.pfp-field-note')
+    .find((p) => !p.classList.contains('pfp-folder-note'));
 const primary = (pfp) => pfp.$('#pfp-dialog button[type=submit]');
 const active = async (pfp) =>
   (await storedRecords(pfp)).filter((r) => r.deletedAt === null);
@@ -57,7 +59,7 @@ test('saving the wiki page offers to move the artist page here',
       assert.equal(note(pfp).hidden, false);
       assert.equal(note(pfp).textContent,
           'This artist is already saved as its artist page: "ZUN (artist)". ' +
-          'Moving it here keeps its memo, place and pin.');
+          'Moving it here keeps its memo, folder, place and pin.');
       assert.equal(pfp.$('textarea[name=memo]').value, 'artist memo',
           'its memo fills the empty memo field');
       assert.equal(pfp.$('input[name=tagMemo]').checked, false,
