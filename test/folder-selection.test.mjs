@@ -572,6 +572,35 @@ test('Ctrl+click ticks a card in the cards view', async () => {
   assert.deepEqual(ticked(pfp), ['Loose B', '[Tag gardening]']);
 });
 
+test('the list page is marked while Ctrl, ⌘ or Shift is held, not with ' +
+    'Alt, so a row shows by its cursor that a click ticks it', async () => {
+  const pfp = await openList(SAMPLE);
+  const page = pfp.$('.pfp-page');
+  const marked = () => page.classList.contains('pfp-tick-keys');
+  const key = (type, init) => pfp.document.dispatchEvent(
+      new pfp.window.KeyboardEvent(type, {bubbles: true, ...init}));
+  assert.equal(marked(), false);
+  key('keydown', {key: 'Control', ctrlKey: true});
+  assert.equal(marked(), true, 'Ctrl');
+  key('keydown', {key: 'Alt', ctrlKey: true, altKey: true});
+  assert.equal(marked(), false, 'Ctrl+Alt ticks nothing');
+  key('keyup', {key: 'Alt', ctrlKey: true});
+  assert.equal(marked(), true);
+  key('keyup', {key: 'Control'});
+  assert.equal(marked(), false, 'let go');
+  key('keydown', {key: 'Shift', shiftKey: true});
+  assert.equal(marked(), true, 'Shift');
+  pfp.window.dispatchEvent(new pfp.window.Event('blur'));
+  assert.equal(marked(), false, 'the window left: no key is known held');
+  // A key pressed in another window shows on the first move over the list.
+  addressOf(pfp, 'Loose B').dispatchEvent(new pfp.window.MouseEvent(
+      'mousemove', {bubbles: true, metaKey: true}));
+  assert.equal(marked(), true, '⌘');
+  addressOf(pfp, 'Loose B').dispatchEvent(new pfp.window.MouseEvent(
+      'mousemove', {bubbles: true}));
+  assert.equal(marked(), false);
+});
+
 test('a phone shows Move… and Remove, with Export selected… and Clear ' +
     'under ⋯', async () => {
   const pfp = await openList(SAMPLE, {phone: true});

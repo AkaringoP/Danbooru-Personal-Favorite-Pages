@@ -4,6 +4,14 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.6.3] - 2026-12-06
+
+### Changed
+- **While Ctrl, ⌘ or Shift is held, the cursor over a row turns into a hand** where a click would tick the row.
+
+### Fixed
+- On a computer, **a page's or a folder's title opens only from its words.** The link used to fill its whole line, so a click to the right of a short title opened the page, and Ctrl+click there opened a new tab instead of ticking the row. On a phone the whole line still opens it, easier for a thumb.
+
 ## [2.6.2] - 2026-12-06
 
 ### Added
