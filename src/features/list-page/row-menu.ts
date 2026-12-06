@@ -40,6 +40,8 @@ export interface RowMenu {
    */
   toggleMemo(button: HTMLElement, memo: () => MemoView | null): void;
   close(options?: {restoreFocus?: boolean}): void;
+  /** @return The open menu's button while the focus is in the menu. */
+  focusedOpener(): HTMLElement | null;
 }
 
 /** @return The row menu: at most one is open at a time. */
@@ -97,7 +99,9 @@ export function createRowMenu(): RowMenu {
    * named by their labels (user requests, 2026-12-05, 2026-12-06). A
    * dialog that is not modal: the focus starts on its first button, Tab
    * goes round the text (so a long memo scrolls by the keyboard too) and
-   * the buttons, Esc and a press outside close it.
+   * the buttons, Esc and a press outside close it. Tab stays inside, as
+   * in the ⋯ menu: the popover sits on <body>, so the next stop after it
+   * would be the page's end, far from its card; Esc is the way out.
    * @param button
    * @param view
    */
@@ -105,6 +109,10 @@ export function createRowMenu(): RowMenu {
     const text = makeElement('div', {
       id: 'pfp-memo-pop-text',
       className: 'pfp-memo-pop-text',
+      // A stop of its own, so a long memo scrolls by the keyboard; named
+      // as the memo for a screen reader that lands on it.
+      role: 'document',
+      'aria-label': 'Memo',
       tabindex: 0,
       text: view.text,
     });
@@ -317,7 +325,15 @@ export function createRowMenu(): RowMenu {
     closeRowMenu();
   }
 
-  return {toggle: toggleRowMenu, toggleMemo, close: closeRowMenu};
+  return {
+    toggle: toggleRowMenu,
+    toggleMemo,
+    close: closeRowMenu,
+    focusedOpener: () =>
+      rowMenu && rowMenu.menu.contains(document.activeElement)
+        ? rowMenu.button
+        : null,
+  };
 }
 
 /**

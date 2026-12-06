@@ -3265,6 +3265,14 @@ body {
   cursor: pointer;
 }
 
+/* 44px on a touch screen (R50): the popover has the room. */
+@media (pointer: coarse) {
+  .pfp-memo-pop .pfp-memo-pop-button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 .pfp-memo-pop .pfp-memo-pop-button:is(:hover, :active) {
   background: var(--table-row-hover-background);
   box-shadow: none;
@@ -3756,6 +3764,17 @@ body {
 
   .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-icon-button.pfp-phone-only {
     display: inline-flex;
+  }
+
+  /* A touch screen wider than a phone's (a tablet): the buttons 44px
+     tall and as wide as eight to a line leaves room for, so a card's
+     lines grow rather than its tap areas overhang the title (R50). */
+  @media (pointer: coarse) {
+    .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-icon-button,
+    .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-memo-toggle {
+      min-width: 36px;
+      min-height: 44px;
+    }
   }
 }
 

@@ -174,6 +174,8 @@ test('a small card\'s memo button opens its memo in a popover; Esc, a ' +
   // keyboard), and no key reaches the page behind.
   const text = pop.querySelector('.pfp-memo-pop-text');
   assert.equal(text.tabIndex, 0);
+  assert.equal(text.getAttribute('role'), 'document');
+  assert.equal(text.getAttribute('aria-label'), 'Memo');
   const tab = press(pfp, 'Tab');
   assert.equal(tab.defaultPrevented, true);
   assert.equal(pfp.document.activeElement, popButton(pfp, 'Remove'));
@@ -206,6 +208,19 @@ test('a small card\'s memo button opens its memo in a popover; Esc, a ' +
   rowOf(pfp, 'Touhou').querySelector('.pfp-row-menu-button').click();
   assert.equal(popover(pfp), null);
   assert.ok(pfp.$('.pfp-menu'));
+});
+
+test('a reload behind an open popover hands the focus back to the ' +
+    'memo button', async () => {
+  const pfp = await openList(SAMPLE);
+  toSmallCards(pfp);
+  memoButton(pfp).click();
+  assert.equal(pfp.document.activeElement, popButton(pfp, 'Edit'));
+  const before = memoButton(pfp);
+  pfp.probe('notifyPagesChanged')();
+  await waitFor(() => memoButton(pfp) !== before);
+  await waitFor(() => pfp.document.activeElement === memoButton(pfp));
+  assert.equal(popover(pfp), null);
 });
 
 test('the popover\'s Edit opens the save dialog at the memo\'s end',

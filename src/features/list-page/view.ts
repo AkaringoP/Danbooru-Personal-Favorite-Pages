@@ -744,8 +744,21 @@ export function createListView(
 
   function render() {
     renderHeld = false;
-    // The rows it belongs to are about to be replaced.
+    // The rows it belongs to are about to be replaced. A keyboard user
+    // in it (a memo read while the list reloads behind) is handed back
+    // to its button on the new row (G.3 review).
+    const opener = rowMenu.focusedOpener();
     rowMenu.close();
+    const openerId = opener?.closest<HTMLElement>('tr.pfp-row')?.dataset.id;
+    if (openerId) {
+      void refocusRow(
+        openerId,
+        -1,
+        opener.classList.contains('pfp-memo-toggle')
+          ? '.pfp-memo-toggle'
+          : '.pfp-row-menu-button',
+      );
+    }
     // A folder gone meanwhile (removed here or elsewhere): the one a sync
     // merged it into, or the top of the list.
     if (state.loaded && state.folderId !== null && !currentFolder(state)) {
@@ -1808,7 +1821,6 @@ export function createListView(
   }
 
   render();
-  /** Puts the view picked on the page and on the switch (feature G). */
   /** @return Whether a memo button opens the memo's popover (G.3). */
   function memoPopsUp(): boolean {
     return state.layout === 'compact' && !isMobileLayout();
@@ -1832,6 +1844,7 @@ export function createListView(
     }
   }
 
+  /** Puts the view picked on the page and on the switch (feature G). */
   function showView() {
     // Small cards are cards with less on them: they share the cards'
     // rules and add their own.
