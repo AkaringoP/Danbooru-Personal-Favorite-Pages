@@ -39,8 +39,8 @@ test('Help opens a dialog with its sections', async () => {
   assert.deepEqual(
       [...dialog.querySelectorAll('.pfp-help-section > summary')]
           .map((h) => h.textContent),
-      ['Saving a page', 'Finding a page', 'Arranging the list', 'Folders',
-        'Memos',
+      ['Saving a page', 'Finding a page', 'Views', 'Arranging the list',
+        'Folders', 'Memos',
         'Pages that changed on Danbooru', 'New items and unread topics',
         'Other devices and backups', 'Where your list is kept']);
 });

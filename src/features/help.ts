@@ -211,6 +211,27 @@ export async function openHelpDialog({
           "), the key is Danbooru's: use the navbar buttons there.",
         ),
       ]),
+      section('Views', [
+        item(
+          'The three buttons by the order chips show this list as a ' +
+            'table, as cards, or as small cards, eight to a line. This ' +
+            'browser remembers the one you pick; a phone always shows ' +
+            'cards.',
+        ),
+        item(
+          'Each kind of page has a colour of its own, here, in the ' +
+            'quick panel and in the save dialog.',
+        ),
+        item(
+          'On small cards, the memo button by the tick opens the memo: ' +
+            '✎ edits it, the bin removes it (Undo puts it back). Edit ' +
+            'and Remove for the page are in ⋯.',
+        ),
+        item(
+          'Cards move as rows do: in Custom order, drag ≡, onto a ' +
+            'folder too.',
+        ),
+      ]),
       section('Arranging the list', [
         item(
           'The pin keeps a page at the top; new pages go right under ' +

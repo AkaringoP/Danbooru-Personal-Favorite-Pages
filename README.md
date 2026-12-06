@@ -14,6 +14,7 @@ Permissions: the list itself needs none. **Sync through GitHub**, off until you 
 - **Find it again** in a quick panel (`Shift+L`) that filters as you type, or on the full list page at `/favorite_pages`.
 - **Arrange it your way**: pin pages to the top, drag them into order, add memos.
 - **Folders**: put pages in folders, one level deep, and drag them in and out.
+- **Table or cards**: see the list as a table, as cards, or as small cards eight to a line, each kind of page in a colour of its own.
 - **See why you saved it**: a saved page shows its memo at the top when you open it.
 - **Memos while tagging**: tags with a memo get a flag above the related tags when you upload or edit a post.
 - **See what changed**: deleted posts, locked topics, BURs decided, tags deprecated or aliased — the list marks them once a day.
@@ -79,6 +80,15 @@ Open it from **Favorite Pages** in the navbar, the site map ("More »"), or the 
 - **Undo**: the message after you remove pages (one or several, from the list, the save dialog, a tag memo's panel or an alias's Remove) has an **Undo** button that puts the pages back as they were, memo, place and pin included. A page saved again, or changed by a sync, in the meantime is left as it is.
 - **Several at once**: tick them (`Shift`+click ticks every row from the last one you pressed; on a phone, with one ticked, slide along the round marks) and press **Remove selected**, **Move to folder…** or **Export selected…** (a Share of just those). Two or more always ask before they go (one ticked is removed as from its row). After ticking a whole list page, **Select all N** takes every match on every page; the question says how many are on other list pages.
 - 20 pages per list page (50 or 100 in Settings); the `…` in the page numbers asks for a page to jump to.
+
+### Table, cards and small cards
+
+The three buttons beside the order chips show the list as a **table**, as **cards** or as **small cards**. This browser remembers the one you pick. On a phone the list is always cards (below).
+
+- **Cards** show everything a row does: the tick, the type, the pin and the bell at the top; the title in up to three lines, its labels, the address and the memo; the date and `✎` `✕` `⋯` `≡` at the foot. Folders are tinted, and ticked cards stand out. As many to a line as the window holds, up to four (five, with a longer memo, on a screen 1,920 pixels wide or more).
+- **Small cards** fit more on the screen, eight to a line: the title in two lines, the address and the type. The memo button beside the tick opens the memo in a small box, with `✎` to edit it (the save dialog) and a bin to remove it; **Undo** on the message puts it back. **Edit** and **Remove** for the page, or **Rename** and **Remove** for a folder, are in `⋯`. A type that does not fit shows its first four letters (`comm…`); point at it for the whole name.
+- **Moving cards**: in custom order, drag `≡` as in the table; the cards around make room as you go. Drop a card on the middle of a folder's card to put it in the folder.
+- **Colours**: each kind of page has a colour of its own, in Danbooru's tag colours, in every view, the quick panel and the save dialog: post and post search in the character colour, wiki in the general colour, artist in the artist colour, user in the copyright colour, forum and comment in the meta colour, and pools, lists and the rest in grey.
 
 ## Folders
 
@@ -257,6 +267,7 @@ The keys also show in Danbooru's own keyboard shortcuts window (`?`), under **Fa
 
 Major and minor versions; every release, fixes included, is in [CHANGELOG.md](CHANGELOG.md).
 
+- **v2.6.0** (2026-12-06) — Cards: the list page shows the list as a table, as cards or as small cards eight to a line, and remembers your pick; cards drag in custom order and onto folders. Each kind of page has a colour of its own, in the list, the quick panel and the save dialog. On small cards a memo opens in a small box with Edit and Remove.
 - **v2.5.0** (2026-12-05) — Folders: put pages in folders from the save dialog, **Move to folder…** or by dragging; open them on the list page and in the quick panel; tick folders to remove or export their pages. Backup and sync carry them; update every synced device, as v2.4.x stops syncing once v2.5.0 has written the list. **New page** and **New folder** on the list page. The memo band gets **Copy** and a `▾` when there is more. Export warns when a list is too large to import again. Once v2.5.0 has run, a browser cannot go back to an older version.
 - **v2.4.0** (2026-12-04) — Sync through GitHub: turn it on in Settings and the list stays the same on your devices, through two secret Gists in your own GitHub account, the list encrypted. The manager may ask about the new permissions on update. **Undo** after removing pages; **Don't ask again** on the remove question; move a page one place up or down; view settings as chips; the Export choice **Sync / Backup** is now **Backup**, and Share files carry addresses and titles only (memos if you tick them).
 - **v2.3.0** (2026-12-03) — New items: the bell watches a post search, a list or a tag's posts, and **NEW** marks the pages with items made since you last looked on this device (click it for only those). Saved forum topics show **NEW** while you have not read them. **New only** on the list page, a **New** group at the top of the quick panel, and a dot on the panel button.

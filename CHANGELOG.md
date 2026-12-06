@@ -4,6 +4,17 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.6.0] - 2026-12-06
+
+Written against Danbooru's code at danbooru/danbooru `863ec6c` (its card and tag colours, `utilities.scss` and `040_colors.scss`).
+
+### Added
+- **Cards on the list page.** Three buttons beside the order chips show the list as a table, as cards or as small cards, and this browser remembers your pick. Cards show all a row does, up to four to a line (five on a screen 1,920 pixels wide or more, with a five-line memo); folders are tinted and ticked cards outlined. On a phone the list is cards as before, and the buttons do not show.
+- **Small cards**, eight to a line: the title in two lines, the address and the type. The memo button beside the tick opens the memo in a small box, with **Edit** (the save dialog) and **Remove**, and **Undo** on the message that follows; a memo changed meanwhile, in another tab or by a sync, is left as it is. **Edit** and **Remove** (a folder's **Rename** and **Remove**) are in `⋯`. A type that does not fit shows its first four letters (`comm…`).
+- In custom order, cards drag as rows do: the others make room across the grid, and a card dropped on the middle of a folder's card goes into the folder.
+- **Each kind of page has a colour of its own**, from Danbooru's tag colours, in every view, the quick panel and the save dialog: posts and post searches green, wiki pages blue, artists red, users purple, forum topics and comments orange (as each theme draws those tag colours), and pools, lists and the rest grey.
+- Help has a topic on the views.
+
 ## [2.5.0] - 2026-12-05
 
 Written against Danbooru's code at danbooru/danbooru `863ec6c` (danbooru.donmai.us ran `75c9fe0`, an ancestor, on 2026-12-03).
