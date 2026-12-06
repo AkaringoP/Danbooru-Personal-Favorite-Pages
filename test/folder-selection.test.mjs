@@ -467,6 +467,111 @@ test('Shift+click ticks or unticks every row from the last one pressed, ' +
       'Page 0 stays ticked, as it stays on view; 1 and 2 are not ticked');
 });
 
+/**
+ * A click on a part of a row, with keys held.
+ * @return {!MouseEvent} The click, to read whether it was cancelled.
+ */
+function clickIn(pfp, target, keys = {}) {
+  const init = {bubbles: true, cancelable: true, button: 0, ...keys};
+  const down = new pfp.window.MouseEvent('mousedown', init);
+  target.dispatchEvent(down);
+  const click = new pfp.window.MouseEvent('click', init);
+  target.dispatchEvent(click);
+  return {down, click};
+}
+
+const addressOf = (pfp, label) => rowOf(pfp, label)
+    .querySelector('.pfp-row-url');
+
+test('Ctrl+click or ⌘+click on a row outside its links and buttons ' +
+    'ticks or unticks it, folders too; a plain click does not',
+async () => {
+  const pfp = await openList(SAMPLE);
+  const plainClick = clickIn(pfp, addressOf(pfp, 'Loose B'));
+  assert.deepEqual(ticked(pfp), [], 'no key held: nothing');
+  assert.equal(plainClick.down.defaultPrevented, false,
+      'text can still be selected');
+
+  const ctrl = clickIn(pfp, addressOf(pfp, 'Loose B'), {ctrlKey: true});
+  assert.deepEqual(ticked(pfp), ['Loose B']);
+  assert.equal(tickOf(pfp, 'Loose B').checked, true);
+  assert.equal(ctrl.down.defaultPrevented, true,
+      'no table cell is selected (Firefox)');
+  clickIn(pfp, rowOf(pfp, 'Loose C').querySelector('.pfp-col-title'),
+      {metaKey: true});
+  clickIn(pfp, rowOf(pfp, '[Art]'), {ctrlKey: true});
+  assert.deepEqual(ticked(pfp), ['[Art]', 'Loose B', 'Loose C']);
+  assert.match(pfp.$('.pfp-select-all-line').textContent,
+      /1 folder and 2 saved pages selected/);
+
+  // Again: off.
+  clickIn(pfp, addressOf(pfp, 'Loose B'), {ctrlKey: true});
+  assert.deepEqual(ticked(pfp), ['[Art]', 'Loose C']);
+  // Alt held as well: nothing.
+  clickIn(pfp, addressOf(pfp, 'Loose A'), {ctrlKey: true, altKey: true});
+  assert.deepEqual(ticked(pfp), ['[Art]', 'Loose C']);
+});
+
+test('Shift+click on a row ticks the rows from the last one pressed, ' +
+    'a tick or a row, as Shift+click on a tick does', async () => {
+  const pages = Array.from({length: 6}, (unused, i) => ({
+    url: `/posts?tags=t${i}`, title: `Page ${i}`, sortOrder: (i + 1) * 1000,
+  }));
+  const pfp = await openList({pages});
+  clickTick(pfp, 'Page 1');
+  const shift = clickIn(pfp, addressOf(pfp, 'Page 4'), {shiftKey: true});
+  assert.deepEqual(ticked(pfp), ['Page 1', 'Page 2', 'Page 3', 'Page 4']);
+  assert.equal(shift.down.defaultPrevented, true, 'no text is selected');
+  // Upwards from the row, unticking: the pressed row's new state.
+  clickIn(pfp, addressOf(pfp, 'Page 2'), {shiftKey: true});
+  assert.deepEqual(ticked(pfp), ['Page 1']);
+  // A row pressed with Ctrl is the next start, for a tick's Shift+click.
+  clickIn(pfp, addressOf(pfp, 'Page 5'), {ctrlKey: true});
+  clickTick(pfp, 'Page 3', true);
+  assert.deepEqual(ticked(pfp), ['Page 1', 'Page 3', 'Page 4', 'Page 5']);
+  // With no start (a new filter), one row.
+  pfp.$('.pfp-clear-selection').click();
+  type(pfp, pfp.$('.pfp-filter'), 'page');
+  await settle(5);
+  clickIn(pfp, addressOf(pfp, 'Page 2'), {shiftKey: true});
+  assert.deepEqual(ticked(pfp), ['Page 2']);
+});
+
+test('with Ctrl or Shift held, links and buttons in a row keep their own ' +
+    'click: a title still opens in a new tab', async () => {
+  const pfp = await openList(SAMPLE);
+  const parts = [
+    rowOf(pfp, 'Loose A').querySelector('.pfp-col-title > a'),
+    rowOf(pfp, '[Art]').querySelector('.pfp-folder-link'),
+    rowOf(pfp, 'Loose A').querySelector('.pfp-col-pin button'),
+    rowOf(pfp, 'Loose A').querySelector('.pfp-select-mark'),
+    rowOf(pfp, 'Loose A').querySelector('.pfp-handle'),
+  ];
+  assert.equal(parts.filter(Boolean).length, 5);
+  for (const part of parts) {
+    for (const keys of [{ctrlKey: true}, {metaKey: true}, {shiftKey: true}]) {
+      const {down, click} = clickIn(pfp, part, keys);
+      assert.equal(down.defaultPrevented, false, part.className);
+      if (part.tagName === 'A') {
+        assert.equal(click.defaultPrevented, false,
+            'the browser opens the link');
+      }
+    }
+  }
+  assert.deepEqual(ticked(pfp), []);
+  assert.ok(rowOf(pfp, '[Art]'),
+      'the folder link left to the browser: the top is still shown');
+});
+
+test('Ctrl+click ticks a card in the cards view', async () => {
+  const pfp = await openList(SAMPLE);
+  pfp.$('.pfp-view-cards').click();
+  await settle(2);
+  clickIn(pfp, addressOf(pfp, 'Loose B'), {ctrlKey: true});
+  clickIn(pfp, rowOf(pfp, '[Tag gardening]'), {ctrlKey: true});
+  assert.deepEqual(ticked(pfp), ['Loose B', '[Tag gardening]']);
+});
+
 test('a phone shows Move… and Remove, with Export selected… and Clear ' +
     'under ⋯', async () => {
   const pfp = await openList(SAMPLE, {phone: true});

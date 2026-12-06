@@ -244,10 +244,11 @@ export async function openHelpDialog({
             'either end.',
         ),
         item(
-          'Tick pages to remove, move or export several at once ' +
-            '(Shift+click ticks a run of rows; on a phone, slide along ' +
-            'the round marks). After ticking a whole page, "Select all" ' +
-            'takes every match, on every page.',
+          'Tick pages to remove, move or export several at once. ' +
+            'Ctrl+click (⌘+click on a Mac) on a row, off its links and ' +
+            'buttons, ticks it; Shift+click ticks a run of rows; on a ' +
+            'phone, slide along the round marks. After ticking a whole ' +
+            'page, "Select all" takes every match, on every page.',
         ),
         item(
           'Removing a page asks first; "Don\'t ask again" stops that ' +
