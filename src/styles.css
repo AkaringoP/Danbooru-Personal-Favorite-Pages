@@ -2804,6 +2804,18 @@ body {
   background: var(--table-row-hover-background);
 }
 
+/* Not Danbooru's grey and glow for a button under the pointer or
+   pressed (buttons.scss), as the row's icon buttons (final review of
+   G.3). */
+.pfp-page .pfp-memo-toggle:is(:hover, :active):not([aria-expanded="true"]) {
+  background: transparent;
+  box-shadow: none;
+}
+
+.pfp-page .pfp-memo-toggle[aria-expanded="true"]:is(:hover, :active) {
+  box-shadow: none;
+}
+
 .pfp-page .pfp-memo-toggle .pfp-icon {
   display: block;
   width: 1.1em;
@@ -3209,15 +3221,20 @@ body {
 
 /* A small card's memo (G.3): the menu's box, as wide as the memo needs
    up to about a card and a half; a long memo scrolls. Its buttons are
-   small and at the right, as a dialog's are. */
+   icons, small, at the top right (user request, 2026-12-06). */
 .pfp-menu.pfp-memo-pop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px;
   width: max-content;
   max-width: min(22rem, calc(100vw - 8px));
-  padding: 8px 8px 6px 10px;
+  padding: 6px 6px 8px 10px;
 }
 
 .pfp-memo-pop .pfp-memo-pop-text {
   max-height: 12.5em;
+  margin-top: 3px;
   overflow: auto;
   line-height: 1.4;
   white-space: pre-wrap;
@@ -3227,37 +3244,42 @@ body {
 
 .pfp-memo-pop .pfp-memo-pop-actions {
   display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-  margin-top: 6px;
+  gap: 2px;
 }
 
 .pfp-memo-pop .pfp-memo-pop-button {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
   box-sizing: border-box;
+  width: 26px;
   height: 26px;
   margin: 0;
-  padding: 0 8px;
-  border: 1px solid var(--default-border-color);
+  padding: 0;
+  border: 0;
   border-radius: var(--pfp-radius);
   background: transparent;
   box-shadow: none;
   color: var(--link-color);
   font: inherit;
-  font-size: 0.85em;
   cursor: pointer;
 }
 
-.pfp-memo-pop .pfp-memo-pop-button:hover {
+.pfp-memo-pop .pfp-memo-pop-button:is(:hover, :active) {
   background: var(--table-row-hover-background);
+  box-shadow: none;
   color: var(--link-hover-color);
 }
 
+/* A long memo scrolls, by the keyboard too: the text takes the focus. */
+.pfp-memo-pop .pfp-memo-pop-text:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
 .pfp-memo-pop .pfp-memo-pop-button .pfp-icon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 
 .pfp-memo-pop .pfp-memo-pop-button:focus-visible {
@@ -3584,7 +3606,7 @@ body {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     grid-template-rows: auto auto 1fr auto;
     grid-template-areas:
-      "select . pin watch"
+      "select note pin watch"
       "title title title title"
       ". . . ."
       "type type actions handle";
@@ -3596,7 +3618,7 @@ body {
     .pfp-table.striped
     tr.pfp-row:is(.pfp-folder-row, :has(> td.pfp-col-watch:empty)) {
     grid-template-areas:
-      "select . watch pin"
+      "select note watch pin"
       "title title title title"
       ". . . ."
       "type type actions handle";
@@ -3654,13 +3676,21 @@ body {
     font-size: 0.85em;
   }
 
+  /* The type cell's chip and memo button take places of their own: the
+     chip the foot, the button the top line beside the tick (user
+     decision, 2026-12-06: at eight to a line the foot had no room for
+     both, and the button lay over ⋯; final review of G.3). */
   .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-type {
-    gap: 2px;
-    min-width: 0;
-    padding-left: 2px;
+    display: contents;
   }
 
   .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-chip {
+    grid-area: type;
+    justify-self: start;
+    align-self: center;
+    box-sizing: border-box;
+    max-width: 100%;
+    margin-left: 2px;
     overflow: hidden;
     font-size: 0.75em;
     text-overflow: ellipsis;
@@ -3669,7 +3699,8 @@ body {
   /* The memo button is its icon alone, its name in its label. */
   .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-memo-toggle {
     display: inline-flex;
-    flex: none;
+    grid-area: note;
+    justify-self: start;
     justify-content: center;
     box-sizing: border-box;
     width: 26px;
@@ -3702,7 +3733,7 @@ body {
   .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-actions {
     grid-row: 4;
     grid-column: 3 / -1;
-    margin: 0;
+    margin: 0 0 0 4px;
   }
 
   .pfp-page.pfp-cards.pfp-compact

@@ -24,6 +24,14 @@ const ICON_SHAPES = Object.freeze({
   ],
   edit: [['path', {d: 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4'}]],
   remove: [['path', {d: 'M6 6l12 12M18 6L6 18'}]],
+  // A bin: the memo popover's Remove (G.3), where ✕ at its top right
+  // would read as closing it.
+  trash: [
+    [
+      'path',
+      {d: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5.5M14 11v5.5'},
+    ],
+  ],
   prev: [['path', {d: 'M15 5l-7 7 7 7'}]],
   // A note: the phone list's memo button.
   memo: [['path', {d: 'M5 4h14v16H5z M8.5 9h7M8.5 13h7M8.5 17h4'}]],

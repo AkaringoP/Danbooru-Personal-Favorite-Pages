@@ -24,7 +24,7 @@ export interface MemoView {
   /** The popover's name: whose memo it is. */
   label: string;
   text: string;
-  actions: ReadonlyArray<RowAction & {icon: 'edit' | 'remove'}>;
+  actions: ReadonlyArray<RowAction & {icon: 'edit' | 'trash'}>;
 }
 
 /** The ⋯ menu of the list's rows; at most one is open. */
@@ -93,10 +93,11 @@ export function createRowMenu(): RowMenu {
   }
 
   /**
-   * The memo as it is written, under it its buttons, small, with their
-   * words (user request, 2026-12-05). A dialog that is not modal: the
-   * focus starts on its first button, Tab goes round its buttons, Esc
-   * and a press outside close it.
+   * The memo as it is written, its buttons small at the top right, icons
+   * named by their labels (user requests, 2026-12-05, 2026-12-06). A
+   * dialog that is not modal: the focus starts on its first button, Tab
+   * goes round the text (so a long memo scrolls by the keyboard too) and
+   * the buttons, Esc and a press outside close it.
    * @param button
    * @param view
    */
@@ -104,6 +105,7 @@ export function createRowMenu(): RowMenu {
     const text = makeElement('div', {
       id: 'pfp-memo-pop-text',
       className: 'pfp-memo-pop-text',
+      tabindex: 0,
       text: view.text,
     });
     const pop = makeElement(
@@ -127,10 +129,12 @@ export function createRowMenu(): RowMenu {
               {
                 type: 'button',
                 className: 'pfp-memo-pop-button',
+                title: action.label,
+                'aria-label': action.label,
                 disabled: !action.enabled,
                 onclick: action.run,
               },
-              [makeIcon(action.icon), action.label],
+              [makeIcon(action.icon)],
             ),
           ),
         ),
@@ -157,6 +161,15 @@ export function createRowMenu(): RowMenu {
     ];
   }
 
+  /**
+   * @param pop
+   * @return What Tab goes round in the popover: its text, its buttons.
+   */
+  function memoStops(pop: Element): HTMLElement[] {
+    const text = pop.querySelector<HTMLElement>('.pfp-memo-pop-text');
+    return [...(text ? [text] : []), ...memoButtons(pop)];
+  }
+
   function onMemoKeydown(event: KeyboardEvent) {
     // Keep Danbooru's shortcuts and ours out of it, as the menu does.
     event.stopPropagation();
@@ -165,12 +178,12 @@ export function createRowMenu(): RowMenu {
       closeRowMenu({restoreFocus: true});
     } else if (event.key === 'Tab') {
       event.preventDefault();
-      const buttons = memoButtons(event.currentTarget as Element);
-      if (!buttons.length) return;
-      const at = buttons.indexOf(document.activeElement as HTMLElement);
+      const stops = memoStops(event.currentTarget as Element);
+      if (!stops.length) return;
+      const at = stops.indexOf(document.activeElement as HTMLElement);
       const step = event.shiftKey ? -1 : 1;
       const next = at < 0 ? (step > 0 ? 0 : -1) : at + step;
-      buttons[(next + buttons.length) % buttons.length].focus();
+      stops[(next + stops.length) % stops.length].focus();
     }
   }
 

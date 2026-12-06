@@ -3,6 +3,7 @@
 import {
   ENTRY_LIMIT,
   FULL_ERROR,
+  MEMO_CHANGED_ERROR,
   SITE_ORIGIN,
   STORE_FOLDERS,
   STORE_PAGE_STATE,
@@ -347,6 +348,12 @@ export async function updatePage(
     url?: string;
     title?: string;
     memo?: string;
+    /**
+     * The memo the page must still have, or nothing is written
+     * (MEMO_CHANGED_ERROR): a memo removed or put back from the list
+     * never writes over an edit made meanwhile (G.3).
+     */
+    memoWas?: string;
     tagMemo?: boolean;
     folderId?: string | null;
     folderName?: string;
@@ -364,6 +371,9 @@ export async function updatePage(
       );
       if (!record || record.userId !== userId || !isActive(record)) {
         throw new Error('page not found');
+      }
+      if (changes.memoWas !== undefined && record.memo !== changes.memoWas) {
+        throw new Error(MEMO_CHANGED_ERROR);
       }
       const now = Date.now();
       let next: PageRecord = {...record, updatedAt: now};

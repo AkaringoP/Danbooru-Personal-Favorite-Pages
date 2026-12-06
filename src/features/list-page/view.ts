@@ -5,6 +5,7 @@ import {
   FILTER_DELAY_FROM,
   FILTER_DELAY_MS,
   LOG_PREFIX,
+  MOBILE_QUERY,
   SORT_MODES,
   WATCH_LIMIT,
 } from '../../config';
@@ -1031,9 +1032,11 @@ export function createListView(
                 type: 'button',
                 className: 'pfp-memo-toggle',
                 title: 'Memo',
+                'aria-label': `Memo of "${page.title}"`,
+                'aria-haspopup': memoPopsUp() ? 'dialog' : null,
                 'aria-expanded': 'false',
                 onclick: (event: Event) => {
-                  if (state.layout === 'compact' && !isMobileLayout()) {
+                  if (memoPopsUp()) {
                     rowMenu.toggleMemo(event.currentTarget as HTMLElement, () =>
                       memoView(page.id),
                     );
@@ -1596,7 +1599,7 @@ export function createListView(
       actions: [
         {
           icon: 'edit',
-          label: 'Edit',
+          label: 'Edit memo',
           enabled: true,
           run: () => {
             rowMenu.close({restoreFocus: true});
@@ -1604,8 +1607,8 @@ export function createListView(
           },
         },
         {
-          icon: 'remove',
-          label: 'Remove',
+          icon: 'trash',
+          label: 'Remove memo',
           enabled: true,
           run: () => {
             const place = rowPlace(page.id);
@@ -1627,7 +1630,7 @@ export function createListView(
   async function removeMemo(page: ActiveRecord): Promise<void> {
     const memo = page.memo;
     try {
-      await updatePage(user.id, page.id, {memo: ''});
+      await updatePage(user.id, page.id, {memo: '', memoWas: memo});
     } catch (err) {
       showToast(describeError(err), {error: true});
       return;
@@ -1637,7 +1640,7 @@ export function createListView(
       action: {
         label: 'Undo',
         run: () =>
-          void updatePage(user.id, page.id, {memo}).then(
+          void updatePage(user.id, page.id, {memo, memoWas: ''}).then(
             () => {
               notifyPagesChanged();
               showToast('Memo put back.');
@@ -1806,6 +1809,29 @@ export function createListView(
 
   render();
   /** Puts the view picked on the page and on the switch (feature G). */
+  /** @return Whether a memo button opens the memo's popover (G.3). */
+  function memoPopsUp(): boolean {
+    return state.layout === 'compact' && !isMobileLayout();
+  }
+
+  /**
+   * The memo buttons as the view and the window have them now: a memo
+   * unfolded on a phone's card folds when the window turns into a PC's
+   * or the view changes (it would stay unfolded, under a button that now
+   * opens a popover), and the buttons say whether they open one.
+   */
+  function resetMemoButtons() {
+    const popsUp = memoPopsUp();
+    for (const row of element.querySelectorAll('.pfp-memo-open')) {
+      row.classList.remove('pfp-memo-open');
+    }
+    for (const button of element.querySelectorAll('.pfp-memo-toggle')) {
+      button.setAttribute('aria-expanded', 'false');
+      if (popsUp) button.setAttribute('aria-haspopup', 'dialog');
+      else button.removeAttribute('aria-haspopup');
+    }
+  }
+
   function showView() {
     // Small cards are cards with less on them: they share the cards'
     // rules and add their own.
@@ -1817,8 +1843,15 @@ export function createListView(
         String(button.classList.contains(`pfp-view-${state.layout}`)),
       );
     }
+    resetMemoButtons();
   }
   showView();
+  // The window crossing Danbooru's phone width: the popover closes (its
+  // button may be a phone's now) and the memo buttons start again.
+  window.matchMedia?.(MOBILE_QUERY).addEventListener?.('change', () => {
+    rowMenu.close();
+    resetMemoButtons();
+  });
 
   return {
     element,

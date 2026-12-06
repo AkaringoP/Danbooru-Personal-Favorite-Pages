@@ -83,7 +83,7 @@ const memoButton = (pfp) =>
   rowOf(pfp, 'Touhou').querySelector('.pfp-memo-toggle');
 const popover = (pfp) => pfp.$('.pfp-memo-pop');
 const popButton = (pfp, label) => pfp.$$('.pfp-memo-pop-button')
-    .find((button) => button.textContent === label);
+    .find((button) => button.getAttribute('aria-label') === `${label} memo`);
 const toast = (pfp) => pfp.$('#pfp-toast')?.textContent ?? '';
 const undo = (pfp) => pfp.$('#pfp-toast .pfp-toast-action');
 
@@ -148,6 +148,8 @@ test('a small card\'s memo button opens its memo in a popover; Esc, a ' +
   toSmallCards(pfp);
   const button = memoButton(pfp);
   assert.equal(button.title, 'Memo');
+  assert.equal(button.getAttribute('aria-label'), 'Memo of "Touhou"');
+  assert.equal(button.getAttribute('aria-haspopup'), 'dialog');
   button.focus();
   button.click();
   const pop = popover(pfp);
@@ -159,19 +161,28 @@ test('a small card\'s memo button opens its memo in a popover; Esc, a ' +
   assert.equal(pfp.$(`#${pop.getAttribute('aria-describedby')}`),
       pop.querySelector('.pfp-memo-pop-text'));
   assert.deepEqual(
-      pfp.$$('.pfp-memo-pop-button').map((each) => each.textContent),
-      ['Edit', 'Remove']);
+      pfp.$$('.pfp-memo-pop-button').map((each) =>
+        [each.getAttribute('aria-label'), each.title, each.textContent]),
+      [['Edit memo', 'Edit memo', ''], ['Remove memo', 'Remove memo', '']],
+      'icons, named');
   assert.equal(button.getAttribute('aria-expanded'), 'true');
   assert.equal(pfp.document.activeElement, popButton(pfp, 'Edit'));
   assert.equal(rowOf(pfp, 'Touhou').classList.contains('pfp-memo-open'),
       false, 'not unfolded under the title as on a phone');
 
-  // Tab goes round its buttons, and no key reaches the page behind.
+  // Tab goes round its buttons and the text (a long memo scrolls by the
+  // keyboard), and no key reaches the page behind.
+  const text = pop.querySelector('.pfp-memo-pop-text');
+  assert.equal(text.tabIndex, 0);
   const tab = press(pfp, 'Tab');
   assert.equal(tab.defaultPrevented, true);
   assert.equal(pfp.document.activeElement, popButton(pfp, 'Remove'));
   press(pfp, 'Tab');
+  assert.equal(pfp.document.activeElement, text);
+  press(pfp, 'Tab');
   assert.equal(pfp.document.activeElement, popButton(pfp, 'Edit'));
+  press(pfp, 'Tab', {shiftKey: true});
+  assert.equal(pfp.document.activeElement, text);
   press(pfp, 'Tab', {shiftKey: true});
   assert.equal(pfp.document.activeElement, popButton(pfp, 'Remove'));
 
@@ -233,6 +244,35 @@ test('the popover\'s Remove takes the memo away and leaves the page; ' +
   await waitFor(() => memoButton(pfp));
 });
 
+test('Remove and Undo leave a memo written meanwhile as it is',
+    async () => {
+  const pfp = await openList(SAMPLE);
+  toSmallCards(pfp);
+  const idOf = async () => (await storedRecords(pfp))
+      .find((record) => record.title === 'Touhou').id;
+  const memoOf = async () => (await storedRecords(pfp))
+      .find((record) => record.title === 'Touhou').memo;
+  // Undo after another tab wrote a new memo: the new one stays.
+  memoButton(pfp).click();
+  popButton(pfp, 'Remove').click();
+  await waitFor(() => toast(pfp) === 'Memo removed.Undo');
+  await pfp.probe('updatePage')(1, await idOf(), {memo: 'written since'});
+  undo(pfp).click();
+  await waitFor(() => toast(pfp) ===
+      'The memo was changed meanwhile, so it was left as it is.');
+  assert.equal(await memoOf(), 'written since');
+
+  // Remove after another tab changed it, before this list read it again.
+  pfp.probe('notifyPagesChanged')();
+  await waitFor(() => memoButton(pfp));
+  memoButton(pfp).click();
+  await pfp.probe('updatePage')(1, await idOf(), {memo: 'newer still'});
+  popButton(pfp, 'Remove').click();
+  await waitFor(() => toast(pfp) ===
+      'The memo was changed meanwhile, so it was left as it is.');
+  assert.equal(await memoOf(), 'newer still');
+});
+
 test('on a phone the memo button still unfolds the memo, whatever view ' +
     'was picked on a PC', async () => {
   const indexedDB = await seededDatabase(SAMPLE.pages);
@@ -247,6 +287,21 @@ test('on a phone the memo button still unfolds the memo, whatever view ' +
   assert.equal(rowOf(pfp, 'Touhou').classList.contains('pfp-memo-open'),
       true);
   assert.equal(button.getAttribute('aria-expanded'), 'true');
+  assert.equal(button.hasAttribute('aria-haspopup'), false);
+
+  // The window widening to a PC's: the memo folds, and the button now
+  // opens the popover.
+  pfp.setPhone(false);
+  assert.equal(rowOf(pfp, 'Touhou').classList.contains('pfp-memo-open'),
+      false);
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(button.getAttribute('aria-haspopup'), 'dialog');
+  button.click();
+  assert.ok(popover(pfp));
+  // And narrowing again: the popover closes.
+  pfp.setPhone(true);
+  assert.equal(popover(pfp), null);
+  assert.equal(button.hasAttribute('aria-haspopup'), false);
 });
 
 test('each type chip names its type for its colour: the list, the ' +
