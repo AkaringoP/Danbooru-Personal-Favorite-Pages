@@ -795,8 +795,11 @@ test('on a phone only the round box selects all, not the line around it',
       const box = pfp.$('.pfp-select-all');
       assert.equal(box.getAttribute('aria-label'), 'Select all');
       assert.equal(box.closest('label'), null, 'no label to pass taps on');
-      for (const part of ['.pfp-select-all-text', '.pfp-count-narrow',
-        '.pfp-select-all-line']) {
+      // No words by the box: "Select all" there read as a button and
+      // was none (user request, 2026-12-06).
+      assert.equal(pfp.$('.pfp-select-all-text'), null);
+      assert.ok(!pfp.$('.pfp-summary').textContent.includes('Select all'));
+      for (const part of ['.pfp-count-narrow', '.pfp-select-all-line']) {
         pfp.$(part).click();
       }
       assert.equal(pfp.$$('.pfp-select:checked').length, 0);

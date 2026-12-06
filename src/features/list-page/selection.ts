@@ -152,9 +152,10 @@ export function createSelection(
     [makeIcon('chevron')],
   );
   // Desktop: "6 saved pages", then "2 saved pages selected". Phone
-  // (Resolved 50):
-  // "Select all" by the box and the count at the line's end, "2 / 6"
-  // while rows are ticked.
+  // (Resolved 50): the count at the line's end, "2 / 6" while rows are
+  // ticked. The words "Select all" stood by the box until v2.6.1: they
+  // read as a button and were none (user request, 2026-12-06); the box
+  // keeps the name for a screen reader.
   const countWide = makeElement('span', {className: 'pfp-count-wide'});
   const countNarrow = makeElement('span', {className: 'pfp-count-narrow'});
   const countLabel = makeElement('span', {className: 'pfp-summary-text'}, [
@@ -274,10 +275,6 @@ export function createSelection(
     makeElement('span', {className: 'pfp-select-all-line'}, [
       makeSelectBox(selectAll),
       kindButton,
-      makeElement('span', {
-        className: 'pfp-select-all-text',
-        text: 'Select all',
-      }),
       countLabel,
     ]),
     bulkActions,

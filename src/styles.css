@@ -2242,15 +2242,14 @@ body {
   color: var(--link-hover-color);
 }
 
-/* The phone list's round marks, "Select all" and "2 / 6" (Resolved
-   50); desktops keep the checkboxes and "2 items selected". */
+/* The phone list's round marks and "2 / 6" (Resolved 50); desktops
+   keep the checkboxes and "2 items selected". */
 .pfp-page .pfp-select-box {
   display: inline-flex;
   align-items: center;
 }
 
 .pfp-page .pfp-select-mark,
-.pfp-page .pfp-select-all-text,
 .pfp-page .pfp-count-narrow {
   display: none;
 }
@@ -4106,7 +4105,7 @@ body {
     opacity: 0.5;
   }
 
-  /* "○ Select all ............ 6 items" across the line. Once rows are
+  /* "○ ▾ ................ 6 items" across the line. Once rows are
      ticked, "○ 2 / 6 [Remove selected] [Clear]" on that same line, so
      the list under it does not shift as the first row is ticked. */
   .pfp-page .pfp-summary {
@@ -4119,10 +4118,6 @@ body {
     min-width: 0;
     gap: 0.25em;
     padding-left: 0;
-  }
-
-  .pfp-page .pfp-has-selection .pfp-select-all-text {
-    display: none;
   }
 
   .pfp-page .pfp-bulk-actions {
@@ -4146,12 +4141,6 @@ body {
   .pfp-page .pfp-bulk-actions .pfp-bulk-more {
     min-width: 44px;
     padding: 0;
-  }
-
-  .pfp-page .pfp-select-all-text {
-    display: inline;
-    color: var(--text-color);
-    white-space: nowrap;
   }
 
   /* The count goes on to a second line rather than past the edge

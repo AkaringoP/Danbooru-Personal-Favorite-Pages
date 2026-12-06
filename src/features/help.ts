@@ -7,7 +7,7 @@ import {
   FILTER_HOTKEY,
   IMPORT_HOTKEY,
   LIST_HOTKEY,
-  README_URL,
+  MANUAL_URL,
   SAVE_HOTKEY,
 } from '../config';
 import {app} from '../registry';
@@ -137,7 +137,7 @@ function followFind(topics: HTMLDetailsElement[]): void {
  * The list page's Help & Settings (user request, 2026-12-03), two tabs:
  * - Help, a mini wiki: one topic per fold, all folded at first, with only
  *   what is needed to use the script; the keys are drawn as Danbooru draws
- *   them, and the README has the rest.
+ *   them, and the user manual (the wiki, MANUAL_URL) has the rest.
  * - Settings: every switch, in one place, never folded away.
  * Built from text nodes like everything else (no HTML strings).
  * @param options `tab` is the one shown first; `toSync` puts the focus on
@@ -440,10 +440,10 @@ export async function openHelpDialog({
     makeElement('p', {className: 'pfp-help-more'}, [
       'More: ',
       makeElement('a', {
-        href: README_URL,
+        href: MANUAL_URL,
         target: '_blank',
         rel: 'noopener noreferrer',
-        text: 'Favorite Pages on GitHub',
+        text: 'the user manual',
       }),
     ]),
   ]);

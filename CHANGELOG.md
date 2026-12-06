@@ -4,6 +4,14 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.6.1] - 2026-12-06
+
+### Changed
+- **The user manual is now the repository's [wiki](https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/wiki)**, a page for each part of the script, with what every message means. The README keeps the install link, a quick start and the privacy notes, and Help's **More** link opens the manual.
+
+### Removed
+- On a phone, the words **Select all** beside the round box above the list: they looked like a button and were none. The box itself ticks the whole list page as before.
+
 ## [2.6.0] - 2026-12-06
 
 Written against Danbooru's code at danbooru/danbooru `863ec6c` (its card and tag colours, `utilities.scss` and `040_colors.scss`).
