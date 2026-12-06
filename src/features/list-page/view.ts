@@ -454,6 +454,7 @@ export function createListView(
     state.content,
     drag.status,
   ]);
+  selection.followTickKeys(element);
 
   /** Back to the first page after the sort or filter changed. */
   function resetPage() {

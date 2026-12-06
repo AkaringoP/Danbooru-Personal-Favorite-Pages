@@ -42,6 +42,9 @@ const OWN_CLICKS = [
   '.pfp-handle',
 ].join(', ');
 
+/** On the list page while a key that makes a row's click tick is held. */
+const TICK_KEYS_CLASS = 'pfp-tick-keys';
+
 /** What the select-all box and its ▾ menu tick. */
 type Kind = 'all' | 'pages' | 'folders';
 
@@ -86,6 +89,13 @@ export interface Selection {
    * no text (Shift) and no table cell (Firefox's Ctrl).
    */
   holdRowPress(event: MouseEvent): void;
+  /**
+   * Marks the list page while Ctrl, ⌘ or Shift is held (Alt not), so a
+   * row under the mouse shows by its cursor that a click ticks it (user
+   * request, 2026-12-06).
+   * @param page The list page's element, which takes `TICK_KEYS_CLASS`.
+   */
+  followTickKeys(page: HTMLElement): void;
   /** Closes the menu of the bulk actions (⋯ on a phone). */
   closeMenu(): void;
 }
@@ -424,6 +434,23 @@ export function createSelection(
   /** @param event */
   function holdRowPress(event: MouseEvent) {
     if (rowPress(event)) event.preventDefault();
+  }
+
+  /** @param page */
+  function followTickKeys(page: HTMLElement) {
+    const follow = (event: KeyboardEvent | MouseEvent) =>
+      page.classList.toggle(
+        TICK_KEYS_CLASS,
+        !event.altKey && (event.ctrlKey || event.metaKey || event.shiftKey),
+      );
+    document.addEventListener('keydown', follow, true);
+    document.addEventListener('keyup', follow, true);
+    // A key pressed while another window had the focus shows on the
+    // first move over the list.
+    page.addEventListener('mousemove', follow);
+    window.addEventListener('blur', () =>
+      page.classList.remove(TICK_KEYS_CLASS),
+    );
   }
 
   /**
@@ -772,6 +799,7 @@ export function createSelection(
     isSliding: () => slide.isSliding(),
     pressRow,
     holdRowPress,
+    followTickKeys,
     closeMenu: () => {
       moreMenu.close();
       kindMenu.close();

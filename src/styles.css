@@ -2464,6 +2464,25 @@ body {
   margin-top: 0.05em;
 }
 
+/* On a PC a title opens only from its words: the three-line clamp, and a
+   folder's icon beside its name, make the link a box as wide as its
+   cell, so a click right of a short title opened the page, and a Ctrl
+   or Shift click there did not tick the row (v2.6.3, user report,
+   2026-12-06). A phone keeps the line-wide link, easier for a thumb. */
+@media not all and (max-width: 660px) {
+  .pfp-table .pfp-col-title > a {
+    width: fit-content;
+    max-width: 100%;
+  }
+}
+
+/* While Ctrl, ⌘ or Shift is held, a row's own part shows that a click
+   ticks it; its links and buttons keep their own (pressRow and
+   followTickKeys in selection.ts; user request, 2026-12-06). */
+.pfp-page.pfp-tick-keys .pfp-table tr.pfp-row {
+  cursor: pointer;
+}
+
 .pfp-table .pfp-folder-count {
   display: flex;
   flex-wrap: wrap;
