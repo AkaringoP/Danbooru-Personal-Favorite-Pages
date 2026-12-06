@@ -20,18 +20,25 @@ export function makeStatusChips(
     ...lead,
     ...status.chips.map(({text, tone, title}) => {
       const className = `pfp-status pfp-status-${tone}`;
+      // The words in a box of their own, which a card cuts short with
+      // "…" while the chip keeps its tap area, which stands out of it
+      // (final review GR4; styles.css).
+      const words = makeElement('span', {className: 'pfp-status-text', text});
       return tone === 'alias' && onAlias
-        ? makeElement('button', {
-            type: 'button',
-            className,
-            title,
-            text,
-            'aria-haspopup': 'menu',
-            'aria-expanded': 'false',
-            onclick: (event: Event) =>
-              onAlias(event.currentTarget as HTMLElement),
-          })
-        : makeElement('span', {className, title, text});
+        ? makeElement(
+            'button',
+            {
+              type: 'button',
+              className,
+              title,
+              'aria-haspopup': 'menu',
+              'aria-expanded': 'false',
+              onclick: (event: Event) =>
+                onAlias(event.currentTarget as HTMLElement),
+            },
+            [words],
+          )
+        : makeElement('span', {className, title}, [words]);
     }),
   ]);
 }

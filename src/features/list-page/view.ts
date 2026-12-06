@@ -5,10 +5,12 @@ import {
   FILTER_DELAY_FROM,
   FILTER_DELAY_MS,
   LOG_PREFIX,
+  MOBILE_QUERY,
   SORT_MODES,
+  TYPE_CHIP_SHORT,
   WATCH_LIMIT,
 } from '../../config';
-import type {SortMode} from '../../config';
+import type {ListLayout, SortMode} from '../../config';
 import {
   byId,
   folderResolver,
@@ -33,15 +35,16 @@ import type {User} from '../../model/user';
 import {isLastingProblem, watchedNoun, watchProblem} from '../../model/watch';
 import {listAllFolders, setFolderPinned} from '../../storage/folders';
 import {listPageStates} from '../../storage/page-state';
-import {listPages, setPagePinned} from '../../storage/pages';
+import {listPages, setPagePinned, updatePage} from '../../storage/pages';
 import {readRecentFolders} from '../../storage/settings';
+import {notifyPagesChanged} from '../../registry';
 import {describeError, isMobileLayout, makeElement} from '../../ui/dom';
 import {makeIcon} from '../../ui/icons';
 import {makeNewChip, makeStatusChips, makeUncheckedChip} from '../../ui/status';
 import {countOf} from '../../ui/text';
 import {showToast} from '../../ui/toast';
 import {keepAliased, removeAliased, replaceAliased} from '../alias-choice';
-import {emptyListMessage, rememberOrder} from '../order';
+import {emptyListMessage, rememberOrder, rememberLayout} from '../order';
 import {removeSavedPage} from '../remove-page';
 import {openSaveDialog} from '../save-dialog';
 import {
@@ -69,7 +72,7 @@ import {
   removeFolderAsked,
   renameFolderAsked,
 } from '../folder-actions';
-import type {RowAction} from './row-menu';
+import type {MemoView, RowAction} from './row-menu';
 import {createSelection} from './selection';
 import {
   pageSize,
@@ -87,6 +90,13 @@ import {
   tableRows,
 } from './state';
 import type {ListEntry} from './state';
+
+/** The view switch's icons (feature G). */
+const VIEW_ICONS = Object.freeze({
+  table: 'rows',
+  cards: 'cards',
+  compact: 'compact',
+} as const satisfies Record<ListLayout, Parameters<typeof makeIcon>[0]>);
 
 /** A folder row's counts of the pages in it. */
 type FolderTally = {pages: number; fresh: number; stale: number};
@@ -207,6 +217,31 @@ export function createListView(
     },
     [makeIcon('up')],
   );
+  // Table, cards or small cards (feature G, G-2, G.3): beside the
+  // direction, wider than a phone only; a phone keeps its own cards (CSS
+  // hides the switch).
+  const viewButton = (view: ListLayout, label: string) =>
+    makeElement(
+      'button',
+      {
+        type: 'button',
+        className: `pfp-view-${view}`,
+        title: label,
+        'aria-label': label,
+        onclick: () => {
+          if (state.layout === view) return;
+          state.layout = view;
+          rememberLayout(view);
+          showView();
+        },
+      },
+      [makeIcon(VIEW_ICONS[view])],
+    );
+  const viewButtons = [
+    viewButton('table', 'Show as a table'),
+    viewButton('cards', 'Show as cards'),
+    viewButton('compact', 'Show as small cards'),
+  ];
   const filterInput = makeElement('input', {
     type: 'search',
     id: 'pfp-filter',
@@ -379,6 +414,11 @@ export function createListView(
           ]),
         ]),
         dirButton,
+        makeElement(
+          'span',
+          {className: 'pfp-view-switch', role: 'group', 'aria-label': 'View'},
+          viewButtons,
+        ),
       ]),
       makeElement(
         'div',
@@ -705,8 +745,21 @@ export function createListView(
 
   function render() {
     renderHeld = false;
-    // The rows it belongs to are about to be replaced.
+    // The rows it belongs to are about to be replaced. A keyboard user
+    // in it (a memo read while the list reloads behind) is handed back
+    // to its button on the new row (G.3 review).
+    const opener = rowMenu.focusedOpener();
     rowMenu.close();
+    const openerId = opener?.closest<HTMLElement>('tr.pfp-row')?.dataset.id;
+    if (openerId) {
+      void refocusRow(
+        openerId,
+        -1,
+        opener.classList.contains('pfp-memo-toggle')
+          ? '.pfp-memo-toggle'
+          : '.pfp-row-menu-button',
+      );
+    }
     // A folder gone meanwhile (removed here or elsewhere): the one a sync
     // merged it into, or the top of the list.
     if (state.loaded && state.folderId !== null && !currentFolder(state)) {
@@ -884,6 +937,55 @@ export function createListView(
       }),
     );
     selection.sync();
+    fitTypeChips();
+  }
+
+  /**
+   * A small card's type chip that does not fit shows its first four
+   * letters and an ellipsis, "comm…" (user decision, 2026-12-06: the
+   * browser's ellipsis cut it anywhere, "com…"). The whole name stays in
+   * its tooltip and, unseen, for a screen reader. Reads every chip before
+   * it writes any, so the page is laid out once.
+   */
+  function fitTypeChips() {
+    const chips = [
+      ...element.querySelectorAll<HTMLElement>('.pfp-col-type .pfp-chip'),
+    ];
+    for (const chip of chips) {
+      const name = chip.dataset.name;
+      if (name === undefined) continue;
+      chip.replaceChildren(name);
+      chip.removeAttribute('title');
+      delete chip.dataset.name;
+    }
+    if (state.layout !== 'compact') return;
+    const cut = chips.filter(
+      chip =>
+        (chip.textContent ?? '').length > TYPE_CHIP_SHORT &&
+        chip.scrollWidth > chip.clientWidth,
+    );
+    for (const chip of cut) {
+      const name = chip.textContent ?? '';
+      chip.dataset.name = name;
+      chip.title = name;
+      chip.replaceChildren(
+        makeElement('span', {
+          'aria-hidden': 'true',
+          text: `${name.slice(0, TYPE_CHIP_SHORT)}…`,
+        }),
+        makeElement('span', {className: 'pfp-chip-name', text: name}),
+      );
+    }
+  }
+  // The cards' width changes with the window: chips fit again. Only a
+  // change of width counts (rows coming and going change the height).
+  let fittedWidth = -1;
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      if (element.clientWidth === fittedWidth) return;
+      fittedWidth = element.clientWidth;
+      fitTypeChips();
+    }).observe(element);
   }
 
   /**
@@ -976,21 +1078,33 @@ export function createListView(
       makeElement('td', {className: 'pfp-col-type'}, [
         // Computed, not stored: records saved under older type rules
         // still show the current type (Resolved 24).
+        // Its colour follows the type (G.3).
         makeElement('span', {
           className: 'pfp-chip',
+          'data-type': classify(page.url),
           text: classify(page.url),
         }),
-        // Phone only: the memo column gives way to this, which unfolds
+        // A phone's: the memo column gives way to this, which unfolds
         // the whole memo under the title (Resolved 43). Tooltips do not
-        // reach a touch screen.
+        // reach a touch screen. Small cards' (G.3): it opens the memo's
+        // popover, with Edit and Remove.
         page.memo
           ? makeElement(
               'button',
               {
                 type: 'button',
                 className: 'pfp-memo-toggle',
+                title: 'Memo',
+                'aria-label': `Memo of "${page.title}"`,
+                'aria-haspopup': memoPopsUp() ? 'dialog' : null,
                 'aria-expanded': 'false',
                 onclick: (event: Event) => {
+                  if (memoPopsUp()) {
+                    rowMenu.toggleMemo(event.currentTarget as HTMLElement, () =>
+                      memoView(page.id),
+                    );
+                    return;
+                  }
                   const open = row.classList.toggle('pfp-memo-open');
                   (event.currentTarget as HTMLElement).setAttribute(
                     'aria-expanded',
@@ -1486,7 +1600,7 @@ export function createListView(
     if (!page) return [];
     // Closing first hands the focus back to ⋯, where the dialog (or the
     // confirm) returns it.
-    const rowActions = isMobileLayout()
+    const rowActions = buttonsInMenu()
       ? [
           {
             label: 'Edit',
@@ -1533,6 +1647,82 @@ export function createListView(
   }
 
   /**
+   * A small card's memo popover (G.3): the memo, Edit (the save dialog,
+   * at the memo's end, as the memo band's Edit) and Remove, which takes
+   * the memo away and leaves the page, with Undo.
+   * @param id The row's page id.
+   * @return Null when the page or its memo is gone.
+   */
+  function memoView(id: string): MemoView | null {
+    const page = state.pages.find(candidate => candidate.id === id);
+    if (!page || !page.memo) return null;
+    return {
+      label: `Memo of "${page.title}"`,
+      text: page.memo,
+      actions: [
+        {
+          icon: 'edit',
+          label: 'Edit memo',
+          enabled: true,
+          run: () => {
+            rowMenu.close({restoreFocus: true});
+            void openSaveDialog({url: page.url, editable: true, focus: 'memo'});
+          },
+        },
+        {
+          icon: 'trash',
+          label: 'Remove memo',
+          enabled: true,
+          run: () => {
+            const place = rowPlace(page.id);
+            rowMenu.close();
+            void removeMemo(page).then(() =>
+              refocusRow(page.id, place, '.pfp-row-menu-button'),
+            );
+          },
+        },
+      ],
+    };
+  }
+
+  /**
+   * Takes a page's memo away, the page staying; the toast's Undo writes
+   * it back. Both are edits, so a sync carries them.
+   * @param page
+   */
+  async function removeMemo(page: ActiveRecord): Promise<void> {
+    const memo = page.memo;
+    try {
+      await updatePage(user.id, page.id, {memo: '', memoWas: memo});
+    } catch (err) {
+      showToast(describeError(err), {error: true});
+      return;
+    }
+    notifyPagesChanged();
+    showToast('Memo removed.', {
+      action: {
+        label: 'Undo',
+        run: () =>
+          void updatePage(user.id, page.id, {memo, memoWas: ''}).then(
+            () => {
+              notifyPagesChanged();
+              showToast('Memo put back.');
+            },
+            err => showToast(describeError(err), {error: true}),
+          ),
+      },
+    });
+  }
+
+  /**
+   * @return Whether the row's ✎ ✕ are hidden, so its ⋯ menu leads with
+   *     them: on a phone (Resolved 43) and on small cards (G.3).
+   */
+  function buttonsInMenu(): boolean {
+    return isMobileLayout() || state.layout === 'compact';
+  }
+
+  /**
    * The actions of a folder row's ⋯ menu (F-5): on a phone Rename and
    * Remove first, as a page's Edit and Remove; then the moves.
    * @param id The folder's id.
@@ -1541,7 +1731,7 @@ export function createListView(
     if (drag.isMoving() || state.committing) return [];
     const folder = state.liveFolders.find(each => each.id === id);
     if (!folder) return [];
-    const rowActions = isMobileLayout()
+    const rowActions = buttonsInMenu()
       ? [
           {
             label: 'Rename',
@@ -1681,6 +1871,52 @@ export function createListView(
   }
 
   render();
+  /** @return Whether a memo button opens the memo's popover (G.3). */
+  function memoPopsUp(): boolean {
+    return state.layout === 'compact' && !isMobileLayout();
+  }
+
+  /**
+   * The memo buttons as the view and the window have them now: a memo
+   * unfolded on a phone's card folds when the window turns into a PC's
+   * or the view changes (it would stay unfolded, under a button that now
+   * opens a popover), and the buttons say whether they open one.
+   */
+  function resetMemoButtons() {
+    const popsUp = memoPopsUp();
+    for (const row of element.querySelectorAll('.pfp-memo-open')) {
+      row.classList.remove('pfp-memo-open');
+    }
+    for (const button of element.querySelectorAll('.pfp-memo-toggle')) {
+      button.setAttribute('aria-expanded', 'false');
+      if (popsUp) button.setAttribute('aria-haspopup', 'dialog');
+      else button.removeAttribute('aria-haspopup');
+    }
+  }
+
+  /** Puts the view picked on the page and on the switch (feature G). */
+  function showView() {
+    // Small cards are cards with less on them: they share the cards'
+    // rules and add their own.
+    element.classList.toggle('pfp-cards', state.layout !== 'table');
+    element.classList.toggle('pfp-compact', state.layout === 'compact');
+    for (const button of viewButtons) {
+      button.setAttribute(
+        'aria-pressed',
+        String(button.classList.contains(`pfp-view-${state.layout}`)),
+      );
+    }
+    resetMemoButtons();
+    fitTypeChips();
+  }
+  showView();
+  // The window crossing Danbooru's phone width: the popover closes (its
+  // button may be a phone's now) and the memo buttons start again.
+  window.matchMedia?.(MOBILE_QUERY).addEventListener?.('change', () => {
+    rowMenu.close();
+    resetMemoButtons();
+  });
+
   return {
     element,
     reload,

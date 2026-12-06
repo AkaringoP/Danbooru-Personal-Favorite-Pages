@@ -7,6 +7,7 @@ import {
   FOLDER_EXISTS_ERROR,
   FOLDER_LIMIT,
   FOLDER_GONE_ERROR,
+  MEMO_CHANGED_ERROR,
   FOLDER_NAME_EMPTY_ERROR,
   FOLDERS_FULL_ERROR,
   FULL_ERROR,
@@ -400,6 +401,9 @@ export function describeError(err: unknown): string {
     return 'Another saved page already uses this URL.';
   }
   if (message === 'page not found') return 'This page was already removed.';
+  if (message === MEMO_CHANGED_ERROR) {
+    return 'The memo was changed meanwhile, so it was left as it is.';
+  }
   if (message === FOLDER_GONE_ERROR) {
     return 'This folder was removed meanwhile.';
   }

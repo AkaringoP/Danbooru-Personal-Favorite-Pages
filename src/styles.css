@@ -161,6 +161,38 @@ body {
   white-space: nowrap;
 }
 
+/* A colour for each kind of page (G.3, user decisions 2026-12-05), so
+   a list of small cards can be told apart at a glance: Danbooru's tag
+   category colours, the only hues every theme sets for its own
+   background (040_colors.scss at 863ec6c), one to a kind of related
+   pages, grey for the rest. The words stay the text colour. Folders keep
+   the plain chip: their rows are tinted already. */
+.pfp-chip[data-type] {
+  --pfp-type-color: var(--pfp-muted-text-color);
+  border-color: color-mix(in srgb, var(--pfp-type-color) 65%, transparent);
+  background: color-mix(in srgb, var(--pfp-type-color) 16%, transparent);
+}
+
+.pfp-chip:is([data-type='post'], [data-type='post-search']) {
+  --pfp-type-color: var(--character-tag-color);
+}
+
+.pfp-chip[data-type='wiki'] {
+  --pfp-type-color: var(--general-tag-color);
+}
+
+.pfp-chip[data-type='artist'] {
+  --pfp-type-color: var(--artist-tag-color);
+}
+
+.pfp-chip[data-type='user'] {
+  --pfp-type-color: var(--copyright-tag-color);
+}
+
+.pfp-chip:is([data-type='forum'], [data-type='comment']) {
+  --pfp-type-color: var(--meta-tag-color);
+}
+
 .pfp-field-note {
   margin: 0;
   color: var(--pfp-muted-text-color);
@@ -2069,6 +2101,68 @@ body {
   }
 }
 
+/* Table or cards (feature G): two halves of one round chip, the one
+   in use filled as a filter chip is when on. Not on a phone, which keeps
+   its own cards. */
+.pfp-page .pfp-view-switch {
+  display: inline-flex;
+  flex: none;
+  box-sizing: border-box;
+  height: 32px;
+  border: 1px solid var(--form-input-border-color);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.pfp-page .pfp-view-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 36px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-color);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pfp-page .pfp-view-switch button + button {
+  border-left: 1px solid var(--form-input-border-color);
+}
+
+.pfp-page .pfp-view-switch .pfp-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Not Danbooru's grey for a button pressed or under the pointer
+   (buttons.scss), as the direction chip. */
+.pfp-page .pfp-view-switch button:is(:hover, :active) {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.pfp-page .pfp-view-switch button[aria-pressed='true'] {
+  background-color: color-mix(
+    in srgb, var(--button-primary-background-color) 18%, transparent);
+  color: var(--link-color);
+}
+
+.pfp-page .pfp-view-switch button:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .pfp-page .pfp-view-switch button:hover {
+    color: var(--link-color);
+  }
+}
+
 /* The count line: select-all box and count, or the selection and its
    actions. Its fixed height keeps the table from jumping when the
    buttons appear. */
@@ -2710,6 +2804,18 @@ body {
   background: var(--table-row-hover-background);
 }
 
+/* Not Danbooru's grey and glow for a button under the pointer or
+   pressed (buttons.scss), as the row's icon buttons (final review of
+   G.3). */
+.pfp-page .pfp-memo-toggle:is(:hover, :active):not([aria-expanded="true"]) {
+  background: transparent;
+  box-shadow: none;
+}
+
+.pfp-page .pfp-memo-toggle[aria-expanded="true"]:is(:hover, :active) {
+  box-shadow: none;
+}
+
 .pfp-page .pfp-memo-toggle .pfp-icon {
   display: block;
   width: 1.1em;
@@ -3113,6 +3219,82 @@ body {
   background: var(--default-border-color);
 }
 
+/* A small card's memo (G.3): the menu's box, as wide as the memo needs
+   up to about a card and a half; a long memo scrolls. Its buttons are
+   icons, small, at the top right (user request, 2026-12-06). */
+.pfp-menu.pfp-memo-pop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 8px));
+  padding: 6px 6px 8px 10px;
+}
+
+.pfp-memo-pop .pfp-memo-pop-text {
+  max-height: 12.5em;
+  margin-top: 3px;
+  overflow: auto;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.pfp-memo-pop .pfp-memo-pop-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.pfp-memo-pop .pfp-memo-pop-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pfp-radius);
+  background: transparent;
+  box-shadow: none;
+  color: var(--link-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 44px on a touch screen (R50): the popover has the room. */
+@media (pointer: coarse) {
+  .pfp-memo-pop .pfp-memo-pop-button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.pfp-memo-pop .pfp-memo-pop-button:is(:hover, :active) {
+  background: var(--table-row-hover-background);
+  box-shadow: none;
+  color: var(--link-hover-color);
+}
+
+/* A long memo scrolls, by the keyboard too: the text takes the focus. */
+.pfp-memo-pop .pfp-memo-pop-text:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
+.pfp-memo-pop .pfp-memo-pop-button .pfp-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.pfp-memo-pop .pfp-memo-pop-button:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+
 /* Narrow desktop windows and zoomed pages: drop the date and let Memo
    size to its content, so Title is not squeezed to a few letters. */
 @media (max-width: 900px) {
@@ -3130,8 +3312,500 @@ body {
   }
 }
 
+/* Cards (feature G, G.1; mock-ups G0-7 to G0-10): wider than a phone,
+   the same rows in a grid, each a card as Danbooru's .card-outlined draws
+   one (utilities.scss at 863ec6c: a 1px border, 0.5rem corners). At
+   least 24rem wide and at most four to a line, five from 1920px, so the
+   memo's four lines (five) show at least what the table's three do at
+   the same window width (measured from 661 to 3840px, user decision
+   2026-12-05). Every row of the table is shown: the title (three lines,
+   as in the table), its status chips and address, the type, pin, bell,
+   memo, date and buttons. ≡ drags a card in two dimensions (G.2,
+   drag.ts). Above the 900px rules, which this undoes. The query is the
+   phone layout's (MOBILE_QUERY) turned round, as drag.ts reads it: "min-
+   width: 661px" left a window 660.5px wide in neither (final review
+   GR12). */
+@media not all and (max-width: 660px) {
+  .pfp-page.pfp-cards .pfp-table,
+  .pfp-page.pfp-cards .pfp-table tbody {
+    display: block;
+  }
+
+  .pfp-page.pfp-cards .pfp-table thead {
+    display: none;
+  }
+
+  .pfp-page.pfp-cards .pfp-table tbody {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(
+        min(100%, max(24rem, calc((100% - 3 * var(--pfp-card-gap)) / 4))),
+        1fr
+      )
+    );
+    gap: var(--pfp-card-gap);
+    --pfp-card-gap: 12px;
+  }
+
+  /* The top line: tick, type, then pin and bell at the right end, in
+     the table's order, so Tab goes left to right (G.2, user decision
+     2026-12-05); the title, its chips and address; the memo; the foot:
+     date, buttons and the handle, under a line. A line of cards is as
+     tall as its tallest, and the foot stays at the bottom. */
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto auto 1fr auto;
+    grid-template-areas:
+      "select type . pin watch"
+      "title title title title title"
+      "memo memo memo memo memo"
+      ". . . . ."
+      "added added added actions handle";
+    align-items: center;
+    column-gap: 2px;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 6px 8px 4px 6px;
+    border: 1px solid var(--default-border-color);
+    border-radius: 0.5rem;
+    background-color: var(--card-background-color);
+  }
+
+  /* A card with no bell, a folder's or a page that cannot be watched:
+     its pin keeps the card's right end (final review GR9). */
+  .pfp-page.pfp-cards
+    .pfp-table.striped
+    tr.pfp-row:is(.pfp-folder-row, :has(> td.pfp-col-watch:empty)) {
+    grid-template-areas:
+      "select type . watch pin"
+      "title title title title title"
+      "memo memo memo memo memo"
+      ". . . . ."
+      "added added added actions handle";
+  }
+
+  /* A folder is tinted, a ticked card more and edged: no theme variable
+     tells either from the card in all four themes (dark and
+     halloween_night give the card's own colour), so the link colour is
+     mixed in. */
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-folder-row {
+    background-color: color-mix(
+      in srgb, var(--card-background-color) 93%, var(--link-color));
+  }
+
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-row-selected {
+    border-color: var(--link-color);
+    background-color: color-mix(
+      in srgb, var(--card-background-color) 84%, var(--link-color));
+  }
+
+  /* One line over the whole foot. */
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row::after {
+    content: '';
+    grid-row: 5;
+    grid-column: 1 / -1;
+    align-self: start;
+    margin: 6px -8px 0 -6px;
+    border-top: 1px solid var(--default-border-color);
+  }
+
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row > td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-select {
+    grid-area: select;
+    padding-right: 4px;
+  }
+
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-type {
+    display: flex;
+    grid-area: type;
+    align-items: center;
+  }
+
+  /* The memo shows on the card itself. */
+  .pfp-page.pfp-cards .pfp-table .pfp-col-type .pfp-memo-toggle {
+    display: none;
+  }
+
+  /* At the end of its column, which the foot's buttons widen. */
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-watch {
+    grid-area: watch;
+    justify-self: end;
+  }
+
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-pin {
+    grid-area: pin;
+    justify-self: end;
+  }
+
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > :is(td.pfp-col-title, td.pfp-col-memo) {
+    padding: 4px 4px 0 6px;
+  }
+
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-title {
+    grid-area: title;
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-col-title > a:not(.pfp-folder-link) {
+    font-size: 1.05em;
+    font-weight: bold;
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-row-url {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-folder-link {
+    align-items: center;
+    gap: 8px;
+    font-size: 1.15em;
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-folder-link .pfp-icon-folder {
+    width: 26px;
+    height: 26px;
+    margin: 0;
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-folder-count {
+    padding-left: 34px;
+  }
+
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-memo {
+    grid-area: memo;
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-memo-text {
+    -webkit-line-clamp: 4;
+  }
+
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-added {
+    display: flex;
+    grid-area: added;
+    align-self: stretch;
+    align-items: center;
+    margin-top: 7px;
+    padding-left: 6px;
+  }
+
+  /* Up to the card's end when there is no handle (an order other than
+     Custom, or a filter). */
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-actions {
+    grid-row: 5;
+    grid-column: 4 / -1;
+    justify-self: end;
+    margin-top: 7px;
+    white-space: nowrap;
+  }
+
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-actions:has(+ td.pfp-col-handle) {
+    grid-column: 4;
+  }
+
+  .pfp-page.pfp-cards .pfp-table tr.pfp-row > td.pfp-col-handle {
+    grid-area: handle;
+    margin-top: 7px;
+  }
+
+  /* What a drag draws, which the card's own face above out-ranks: the
+     folder's card under a page takes the table's 16% tint, the lifted
+     card the link colour's edge (final review GR5); a card dropped in a
+     folder goes at once (GR7); the pill says "Move into…", so the hint
+     that would make the folder's card taller and shake the lines below
+     is left out (GR6). */
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-drop-target {
+    background-color: color-mix(
+      in srgb, var(--card-background-color) 84%, var(--link-color));
+  }
+
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-row-dragging {
+    border-color: var(--link-color);
+  }
+
+  .pfp-page.pfp-cards .pfp-table.striped tr.pfp-row.pfp-row-gone {
+    display: none;
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-drop-hint {
+    display: none;
+  }
+
+  /* A chip is no wider than its card: an alias to a long tag ran past it
+     and made the page scroll sideways (final review GR4). Its tooltip
+     names the whole tag. The words are cut, not the chip, whose tap area
+     on a touch screen stands out of it (R50). */
+  .pfp-page.pfp-cards .pfp-table .pfp-statuses,
+  .pfp-page.pfp-cards .pfp-table .pfp-status {
+    max-width: 100%;
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-status-text {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A touch screen keeps :hover on the card last tapped, and the rules
+     that keep a row's stripe then (P7) out-rank the card's face: it
+     went see-through (final review GR3). */
+  @media (hover: none) {
+    .pfp-page.pfp-cards
+      .pfp-table.striped
+      tr.pfp-row:not(
+        .pfp-folder-row,
+        .pfp-row-selected,
+        .pfp-drop-target
+      ):hover {
+      background-color: var(--card-background-color);
+    }
+  }
+}
+
+@media (min-width: 1920px) {
+  .pfp-page.pfp-cards .pfp-table tbody {
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(
+        min(100%, max(20rem, calc((100% - 4 * var(--pfp-card-gap)) / 5))),
+        1fr
+      )
+    );
+  }
+
+  .pfp-page.pfp-cards .pfp-table .pfp-memo-text {
+    -webkit-line-clamp: 5;
+  }
+}
+
+/* Small cards (G.3; mock-ups G3-*, user decisions 2026-12-05): the
+   cards' rules with less on each card, eight to a line from about 1280px
+   and as many as fit below (8.75rem each at least). The tick, pin and
+   bell; the title (two lines), its chips and address; the type, the memo
+   button (its popover holds the memo, view.ts) and ⋯ ≡. The memo, date
+   and ✎ ✕ are left out: ⋯ leads with Edit and Remove, as on a phone. */
+@media not all and (max-width: 660px) {
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tbody {
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(
+        min(100%, max(8.75rem, calc((100% - 7 * var(--pfp-card-gap)) / 8))),
+        1fr
+      )
+    );
+    --pfp-card-gap: 8px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table.striped tr.pfp-row,
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table.striped
+    tr.pfp-row:is(.pfp-folder-row, :has(> td.pfp-col-watch:empty)) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas:
+      "select note pin watch"
+      "title title title title"
+      ". . . ."
+      "type type actions handle";
+    column-gap: 0;
+    padding: 3px 3px 3px 4px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table.striped
+    tr.pfp-row:is(.pfp-folder-row, :has(> td.pfp-col-watch:empty)) {
+    grid-template-areas:
+      "select note watch pin"
+      "title title title title"
+      ". . . ."
+      "type type actions handle";
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table.striped tr.pfp-row::after {
+    content: none;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table
+    tr.pfp-row
+    > :is(td.pfp-col-memo, td.pfp-col-added) {
+    display: none;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-select {
+    padding: 0 0 0 2px;
+    align-self: center;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-icon-button {
+    min-width: 26px;
+    min-height: 26px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-title {
+    padding: 0 3px 2px 4px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table
+    .pfp-col-title
+    > a:not(.pfp-folder-link) {
+    font-size: 1em;
+    -webkit-line-clamp: 2;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-row-url {
+    font-size: 0.8em;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-folder-link {
+    gap: 6px;
+    font-size: 1em;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-folder-link .pfp-icon-folder {
+    width: 20px;
+    height: 20px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-folder-count {
+    padding-left: 26px;
+    font-size: 0.85em;
+  }
+
+  /* The type cell's chip and memo button take places of their own: the
+     chip the foot, the button the top line beside the tick (user
+     decision, 2026-12-06: at eight to a line the foot had no room for
+     both, and the button lay over ⋯; final review of G.3). */
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-type {
+    display: contents;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-chip {
+    grid-area: type;
+    justify-self: start;
+    align-self: center;
+    box-sizing: border-box;
+    max-width: 100%;
+    margin-left: 2px;
+    overflow: hidden;
+    font-size: 0.75em;
+    text-overflow: ellipsis;
+  }
+
+  /* A chip cut to four letters keeps its whole name for a screen
+     reader, unseen (fitTypeChips). */
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-chip .pfp-chip-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The memo button is its icon alone, its name in its label. */
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-memo-toggle {
+    display: inline-flex;
+    grid-area: note;
+    justify-self: start;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 26px;
+    height: 26px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--pfp-radius);
+    color: var(--link-color);
+    font-size: 0;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table
+    .pfp-col-type
+    .pfp-memo-toggle[aria-expanded='true'] {
+    background: var(--table-row-hover-background);
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-memo-toggle .pfp-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-memo-toggle:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-actions {
+    grid-row: 4;
+    grid-column: 3 / -1;
+    margin: 0 0 0 4px;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table
+    tr.pfp-row
+    > td.pfp-col-actions:has(+ td.pfp-col-handle) {
+    grid-column: 3;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-handle {
+    margin: 0;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact
+    .pfp-table
+    td.pfp-col-actions
+    :is(.pfp-edit, .pfp-remove) {
+    display: none;
+  }
+
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-icon-button.pfp-phone-only {
+    display: inline-flex;
+  }
+
+  /* A touch screen wider than a phone's (a tablet): the buttons 44px
+     tall and as wide as eight to a line leaves room for, so a card's
+     lines grow rather than its tap areas overhang the title (R50). */
+  @media (pointer: coarse) {
+    .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-icon-button,
+    .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-memo-toggle {
+      min-width: 36px;
+      min-height: 44px;
+    }
+
+    /* The chip keeps room for four letters beside the wider ⋯: "comm…"
+       took 54px of 50 (Chrome, 1280px). ⋯'s icon sits in the middle of
+       its 36px, so the gap stays to the eye. */
+    .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-actions {
+      margin-left: 0;
+    }
+
+    .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-chip {
+      padding-inline: 5px;
+    }
+  }
+}
+
 /* Danbooru's mobile breakpoint. */
 @media (max-width: 660px) {
+  .pfp-page .pfp-view-switch {
+    display: none;
+  }
+
   .pfp-page .pfp-empty-actions button {
     flex: 1 1 auto;
     min-height: 44px;

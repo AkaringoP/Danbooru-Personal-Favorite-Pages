@@ -155,7 +155,9 @@ export function jsonResponse(data, status = 200) {
  *     before?: function(!Window): void, source?: string}=} options
  *     `body` is the markup inside <body> (see danbooruBody). Pass the same
  *     `indexedDB` to two loads for another tab or a reload of the same
- *     browser. `phone` makes Danbooru's phone layout query match.
+ *     browser. `phone` makes Danbooru's phone layout query match;
+ *     `setPhone` on the result changes it later, telling the query's
+ *     listeners.
  *     `contentType` other than HTML stands for a JSON document. A
  *     `storage.grant` of 'throw' makes persist() fail. `before` runs on
  *     the window before the script, for extra stubs. `userData` adds the
@@ -209,6 +211,12 @@ export function loadScript(options = {}) {
   const {window} = dom;
   openWindows.add(window);
 
+  // The phone layout query as it is now, and who listens to it:
+  // setPhone turns the window into a phone's or a PC's.
+  let phoneNow = phone;
+  /** @type {!Array<!Array<*>>} */
+  const mediaListeners = [];
+
   /** @type {!Loaded} */
   const loaded = {
     window,
@@ -225,6 +233,14 @@ export function loadScript(options = {}) {
     clipboard: {text: ''},
     $: (selector) => window.document.querySelector(selector),
     $$: (selector) => [...window.document.querySelectorAll(selector)],
+    setPhone(value) {
+      phoneNow = value;
+      for (const [query, listener] of mediaListeners) {
+        if (query.includes('max-width: 660px')) {
+          listener({matches: value, media: query});
+        }
+      }
+    },
     close() {
       openWindows.delete(window);
       window.close();
@@ -241,12 +257,22 @@ export function loadScript(options = {}) {
     TextEncoder, TextDecoder});
   window.matchMedia = (query) => ({
     media: query,
-    matches: (phone && query.includes('max-width: 660px')) ||
+    matches: (phoneNow && query.includes('max-width: 660px')) ||
         (reducedMotion && query.includes('prefers-reduced-motion')),
-    addEventListener() {},
-    removeEventListener() {},
-    addListener() {},
-    removeListener() {},
+    addEventListener(type, listener) {
+      if (type === 'change') mediaListeners.push([query, listener]);
+    },
+    removeEventListener(type, listener) {
+      const at = mediaListeners.findIndex(([, each]) => each === listener);
+      if (at >= 0) mediaListeners.splice(at, 1);
+    },
+    addListener(listener) {
+      mediaListeners.push([query, listener]);
+    },
+    removeListener(listener) {
+      const at = mediaListeners.findIndex(([, each]) => each === listener);
+      if (at >= 0) mediaListeners.splice(at, 1);
+    },
   });
   window.fetch = async (input, init) => {
     const href = String(input);
@@ -397,6 +423,7 @@ export function loadScript(options = {}) {
  *   blobs: !Array<!Blob>, clipboard: {text: string},
  *   $: function(string): ?Element,
  *   $$: function(string): !Array<!Element>,
+ *   setPhone: function(boolean): void,
  *   close: function(): void,
  * }} Loaded
  */

@@ -61,6 +61,13 @@ export const FOLDERS_FULL_ERROR = 'folders full';
  * account's live folder: removed, or never there.
  */
 export const FOLDER_GONE_ERROR = 'folder not found';
+/** The letters a small card's type chip keeps when cut (G.3). */
+export const TYPE_CHIP_SHORT = 4;
+/**
+ * The error updatePage throws when the memo it was told to expect is no
+ * longer the page's (G.3: the memo popover's Remove and its Undo).
+ */
+export const MEMO_CHANGED_ERROR = 'memo changed';
 /** The error createFolder and renameFolder throw for a name left empty. */
 export const FOLDER_NAME_EMPTY_ERROR = 'folder name empty';
 /**
@@ -125,6 +132,14 @@ export const FILTER_DELAY_FROM = 1000;
 export const FILTER_DELAY_MS = 100;
 export type PageSize = (typeof PAGE_SIZES)[number];
 
+/**
+ * How the list page shows its rows wider than a phone (feature G, G-2): a
+ * table, cards, or small cards (G.3: eight to a line, the memo in a
+ * popover). A phone keeps its own cards whatever is picked.
+ */
+export const LIST_LAYOUTS = ['table', 'cards', 'compact'] as const;
+export type ListLayout = (typeof LIST_LAYOUTS)[number];
+
 /** The settings in effect (the order last picked, and Settings' tab). */
 export interface Settings {
   defaultSort: SortMode;
@@ -150,6 +165,8 @@ export interface Settings {
   confirmRemove: boolean;
   /** Rows on a list page. */
   pageSize: PageSize;
+  /** The list page's view, last picked beside the order (feature G). */
+  listLayout: ListLayout;
 }
 
 // The hotkeys are fixed (Resolved 57): Settings has no key to change
@@ -193,6 +210,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   newFirst: true,
   confirmRemove: true,
   pageSize: 20,
+  listLayout: 'table',
 });
 
 /** Sort modes; `dir` is the natural direction a mode starts in. */

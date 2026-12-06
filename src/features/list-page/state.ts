@@ -1,6 +1,6 @@
 // The list view's shared state: what its parts (view, selection, row
 // menu, drag) read and write (task L).
-import type {SortDir, SortMode} from '../../config';
+import type {ListLayout, SortDir, SortMode} from '../../config';
 import type {ActiveFolder, FolderRecord} from '../../model/folder';
 import {customOrder} from '../../model/order';
 import {showsNew, type PageState} from '../../model/page-state';
@@ -47,6 +47,8 @@ export interface ListState {
   loaded: boolean;
   mode: SortMode;
   dir: SortDir;
+  /** Table or cards, wider than a phone (feature G). */
+  layout: ListLayout;
   query: string;
   /** "Stale only": just the pages that are dimmed, struck or asking. */
   staleOnly: boolean;
@@ -81,6 +83,7 @@ export function createListState(user: User): ListState {
     loaded: false,
     mode,
     dir,
+    layout: app.settings.listLayout,
     query: '',
     staleOnly: false,
     newOnly: false,

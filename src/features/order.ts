@@ -1,7 +1,7 @@
-// The order the lists start in, and the text of an empty list (phase 2,
-// T2.4 #9).
+// The order the lists start in, the list page's view, and the text of an
+// empty list (phase 2, T2.4 #9; feature G).
 import {LOG_PREFIX, SAVE_HOTKEY, SORT_MODES} from '../config';
-import type {SortDir, SortMode} from '../config';
+import type {ListLayout, SortDir, SortMode} from '../config';
 import {app} from '../registry';
 import {saveSettings} from '../storage/settings';
 import {isMobileLayout} from '../ui/dom';
@@ -29,6 +29,18 @@ export function rememberOrder(mode: SortMode, dir: SortDir): void {
   app.settings = {...app.settings, defaultSort: mode, defaultSortDir: dir};
   saveSettings({defaultSort: mode, defaultSortDir: dir}).catch(err =>
     console.warn(LOG_PREFIX, 'could not save the order', err),
+  );
+}
+
+/**
+ * Remembers the list page's view, table or cards, as the order is
+ * remembered (feature G): per browser, without asking.
+ * @param view
+ */
+export function rememberLayout(view: ListLayout): void {
+  app.settings = {...app.settings, listLayout: view};
+  saveSettings({listLayout: view}).catch(err =>
+    console.warn(LOG_PREFIX, 'could not save the view', err),
   );
 }
 

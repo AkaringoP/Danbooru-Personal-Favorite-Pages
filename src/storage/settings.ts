@@ -3,6 +3,7 @@
 import {
   DAILY_CHECK_INTERVAL_MS,
   DEFAULT_SETTINGS,
+  LIST_LAYOUTS,
   PAGE_SIZES,
   SETTINGS_KEY,
   SORT_MODES,
@@ -13,6 +14,7 @@ import {
   SYNC_INTERVAL_MS,
   SYNC_LEASE_MS,
   type DailyCheckKind,
+  type ListLayout,
   type PageSize,
   type Settings,
   type SortDir,
@@ -59,6 +61,9 @@ export function readSettings(stored: unknown): Settings {
     pageSize: PAGE_SIZES.includes(row.pageSize as PageSize)
       ? (row.pageSize as PageSize)
       : DEFAULT_SETTINGS.pageSize,
+    listLayout: LIST_LAYOUTS.includes(row.listLayout as ListLayout)
+      ? (row.listLayout as ListLayout)
+      : DEFAULT_SETTINGS.listLayout,
   };
 }
 
@@ -94,6 +99,7 @@ export function saveSettings(partial: Partial<Settings>): Promise<Settings> {
           newFirst: next.newFirst,
           confirmRemove: next.confirmRemove,
           pageSize: next.pageSize,
+          listLayout: next.listLayout,
         },
       }),
     );

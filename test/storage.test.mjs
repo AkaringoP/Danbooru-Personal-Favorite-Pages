@@ -400,30 +400,34 @@ test('settings: only known fields are kept, damage falls back',
   assert.deepEqual(defaults, {defaultSort: 'custom',
     defaultSortDir: 'desc', showMemoBand: true, showTagFlags: true,
     quickSave: true, openLatest: true, newFirst: true, confirmRemove: true,
-    pageSize: 20},
-  'every switch on, 20 rows');
+    pageSize: 20, listLayout: 'table'},
+  'every switch on, 20 rows, a table');
   for (const damaged of [null, [], 'x', {defaultSort: 'nope',
     defaultSortDir: 'up', showMemoBand: 'no', showTagFlags: 1,
     quickSave: null, openLatest: 'yes', newFirst: 0, confirmRemove: 'no',
-    pageSize: 30, hotkeySave: {code: 'KeyX', shiftKey: false}}]) {
+    pageSize: 30, listLayout: 'grid',
+    hotkeySave: {code: 'KeyX', shiftKey: false}}]) {
     assert.deepEqual(read(damaged), defaults);
   }
   assert.deepEqual(read({defaultSort: 'title', defaultSortDir: 'desc',
     showMemoBand: false, showTagFlags: false, quickSave: false,
     openLatest: false, newFirst: false, confirmRemove: false,
-    pageSize: 100}), {defaultSort: 'title',
+    pageSize: 100, listLayout: 'cards'}), {defaultSort: 'title',
     defaultSortDir: 'desc', showMemoBand: false, showTagFlags: false,
     quickSave: false, openLatest: false, newFirst: false,
-    confirmRemove: false, pageSize: 100});
+    confirmRemove: false, pageSize: 100, listLayout: 'cards'});
+  assert.equal(read({listLayout: 'compact'}).listLayout, 'compact',
+      'small cards (G.3)');
   await pfp.probe('saveSettings')({defaultSort: 'type'});
   await pfp.probe('saveSettings')({showMemoBand: false});
   await pfp.probe('saveSettings')({defaultSortDir: 'desc', extra: 1});
   await pfp.probe('saveSettings')({pageSize: 50, quickSave: false});
   await pfp.probe('saveSettings')({confirmRemove: false});
+  await pfp.probe('saveSettings')({listLayout: 'cards'});
   const other = storage({indexedDB}).pfp;
   const expected = {...defaults, defaultSort: 'type', defaultSortDir: 'desc',
     showMemoBand: false, pageSize: 50, quickSave: false,
-    confirmRemove: false};
+    confirmRemove: false, listLayout: 'cards'};
   assert.deepEqual(plain(await other.probe('getSettings')()), expected);
   const row = await pfp.probe('withStore')('settings', 'readonly',
       (store) => pfp.probe('requestToPromise')(store.get('global')));

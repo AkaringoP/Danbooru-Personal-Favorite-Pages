@@ -606,12 +606,14 @@ function renderSaveDialog(
     );
     if (!checked.ok) {
       typeChip.textContent = '?';
+      delete typeChip.dataset.type;
       // An empty Add URL form waits for input before complaining.
       setMessage(urlError, raw.trim() ? REJECT_MESSAGES[checked.reason] : '');
       if (urlInput) urlInput.setAttribute('aria-invalid', 'true');
       return null;
     }
     typeChip.textContent = classify(checked.url);
+    typeChip.dataset.type = typeChip.textContent;
     setMessage(urlError, '');
     if (urlInput) urlInput.removeAttribute('aria-invalid');
     return checked.url;

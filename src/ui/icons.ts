@@ -24,6 +24,14 @@ const ICON_SHAPES = Object.freeze({
   ],
   edit: [['path', {d: 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4'}]],
   remove: [['path', {d: 'M6 6l12 12M18 6L6 18'}]],
+  // A bin: the memo popover's Remove (G.3), where ✕ at its top right
+  // would read as closing it.
+  trash: [
+    [
+      'path',
+      {d: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5.5M14 11v5.5'},
+    ],
+  ],
   prev: [['path', {d: 'M15 5l-7 7 7 7'}]],
   // A note: the phone list's memo button.
   memo: [['path', {d: 'M5 4h14v16H5z M8.5 9h7M8.5 13h7M8.5 17h4'}]],
@@ -35,6 +43,26 @@ const ICON_SHAPES = Object.freeze({
     ['circle', {cx: 4.5, cy: 18, r: 1.3}],
   ],
   next: [['path', {d: 'M9 5l7 7-7 7'}]],
+  // The list page's two views (feature G): rows of a table, and cards.
+  rows: [['path', {d: 'M4 6h16M4 12h16M4 18h16'}]],
+  cards: [
+    ['rect', {x: 4, y: 4, width: 7, height: 7, rx: 1.5}],
+    ['rect', {x: 13, y: 4, width: 7, height: 7, rx: 1.5}],
+    ['rect', {x: 4, y: 13, width: 7, height: 7, rx: 1.5}],
+    ['rect', {x: 13, y: 13, width: 7, height: 7, rx: 1.5}],
+  ],
+  // Small cards (G.3): nine to a square.
+  compact: [
+    ['rect', {x: 4, y: 4, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 10, y: 4, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 16, y: 4, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 4, y: 10, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 10, y: 10, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 16, y: 10, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 4, y: 16, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 10, y: 16, width: 4, height: 4, rx: 1}],
+    ['rect', {x: 16, y: 16, width: 4, height: 4, rx: 1}],
+  ],
   // The list page's view settings (user request, 2026-12-04): the
   // filter's magnifier, the order chip's arrows and its opener, and
   // the direction (CSS turns it for descending).
