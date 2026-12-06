@@ -520,10 +520,12 @@ export const TAG_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const TAG_CACHE_MISS_TTL_MS = 24 * 60 * 60 * 1000;
 export const TAG_CACHE_MAX = 2000;
 
-/** The README, the Help window's "More" (Resolved 58). */
-export const README_URL =
-  'https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/blob/main/' +
-  'README.md';
+/**
+ * The user manual, the Help window's "More" (Resolved 58): the
+ * repository's wiki since v2.6.1, the README before.
+ */
+export const MANUAL_URL =
+  'https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/wiki';
 
 // Export files (PLAN D10).
 export const EXPORT_SCHEMA_VERSION = 1;

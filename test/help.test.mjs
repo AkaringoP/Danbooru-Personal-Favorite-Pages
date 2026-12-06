@@ -134,13 +134,15 @@ test('the hotkeys are drawn as keys and the entry limit is stated',
       assert.match(dialog.textContent, /Up to 10,000 pages and 1,000 folders\./);
     });
 
-test('the README link opens in a new tab without an opener', async () => {
+test('the manual link opens the wiki in a new tab without an opener',
+    async () => {
   const loaded = await listPage();
   const dialog = await openHelp(loaded);
   const link = dialog.querySelector('.pfp-help-more a');
   assert.equal(link.getAttribute('href'),
-      'https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/blob/' +
-      'main/README.md');
+      'https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/wiki');
+  assert.equal(dialog.querySelector('.pfp-help-more').textContent,
+      'More: the user manual');
   assert.equal(link.target, '_blank');
   assert.ok(link.rel.split(' ').includes('noopener'));
 });
