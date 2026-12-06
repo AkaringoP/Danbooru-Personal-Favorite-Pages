@@ -1,0 +1,4 @@
+# Copies of earlier releases the tests run (harness.test.mjs,
+# watch-field.test.mjs, sync-scenarios.test.mjs): bundles, not sources,
+# so GitHub leaves them out of the repository's languages.
+test/fixtures/*.user.js linguist-vendored
