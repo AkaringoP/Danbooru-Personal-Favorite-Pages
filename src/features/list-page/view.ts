@@ -7,6 +7,7 @@ import {
   LOG_PREFIX,
   MOBILE_QUERY,
   SORT_MODES,
+  TYPE_CHIP_SHORT,
   WATCH_LIMIT,
 } from '../../config';
 import type {ListLayout, SortMode} from '../../config';
@@ -936,6 +937,55 @@ export function createListView(
       }),
     );
     selection.sync();
+    fitTypeChips();
+  }
+
+  /**
+   * A small card's type chip that does not fit shows its first four
+   * letters and an ellipsis, "comm…" (user decision, 2026-12-06: the
+   * browser's ellipsis cut it anywhere, "com…"). The whole name stays in
+   * its tooltip and, unseen, for a screen reader. Reads every chip before
+   * it writes any, so the page is laid out once.
+   */
+  function fitTypeChips() {
+    const chips = [
+      ...element.querySelectorAll<HTMLElement>('.pfp-col-type .pfp-chip'),
+    ];
+    for (const chip of chips) {
+      const name = chip.dataset.name;
+      if (name === undefined) continue;
+      chip.replaceChildren(name);
+      chip.removeAttribute('title');
+      delete chip.dataset.name;
+    }
+    if (state.layout !== 'compact') return;
+    const cut = chips.filter(
+      chip =>
+        (chip.textContent ?? '').length > TYPE_CHIP_SHORT &&
+        chip.scrollWidth > chip.clientWidth,
+    );
+    for (const chip of cut) {
+      const name = chip.textContent ?? '';
+      chip.dataset.name = name;
+      chip.title = name;
+      chip.replaceChildren(
+        makeElement('span', {
+          'aria-hidden': 'true',
+          text: `${name.slice(0, TYPE_CHIP_SHORT)}…`,
+        }),
+        makeElement('span', {className: 'pfp-chip-name', text: name}),
+      );
+    }
+  }
+  // The cards' width changes with the window: chips fit again. Only a
+  // change of width counts (rows coming and going change the height).
+  let fittedWidth = -1;
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      if (element.clientWidth === fittedWidth) return;
+      fittedWidth = element.clientWidth;
+      fitTypeChips();
+    }).observe(element);
   }
 
   /**
@@ -1857,6 +1907,7 @@ export function createListView(
       );
     }
     resetMemoButtons();
+    fitTypeChips();
   }
   showView();
   // The window crossing Danbooru's phone width: the popover closes (its

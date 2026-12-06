@@ -61,6 +61,8 @@ export const FOLDERS_FULL_ERROR = 'folders full';
  * account's live folder: removed, or never there.
  */
 export const FOLDER_GONE_ERROR = 'folder not found';
+/** The letters a small card's type chip keeps when cut (G.3). */
+export const TYPE_CHIP_SHORT = 4;
 /**
  * The error updatePage throws when the memo it was told to expect is no
  * longer the page's (G.3: the memo popover's Remove and its Undo).

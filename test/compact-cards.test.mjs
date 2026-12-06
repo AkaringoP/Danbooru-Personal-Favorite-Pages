@@ -319,6 +319,45 @@ test('on a phone the memo button still unfolds the memo, whatever view ' +
   assert.equal(button.hasAttribute('aria-haspopup'), false);
 });
 
+test('a small card\'s type chip that does not fit keeps four letters, ' +
+    'its whole name in the tooltip and for a screen reader', async () => {
+  const pfp = await openList(SAMPLE);
+  // jsdom lays nothing out: a chip of more than five letters stands for
+  // one too wide for its card.
+  const proto = pfp.window.HTMLElement.prototype;
+  Object.defineProperty(proto, 'scrollWidth', {configurable: true,
+    get() {
+      return this.classList.contains('pfp-chip') ?
+          this.textContent.length * 10 : 0;
+    }});
+  Object.defineProperty(proto, 'clientWidth', {configurable: true,
+    get() {
+      return this.classList.contains('pfp-chip') ? 50 : 0;
+    }});
+  const chip = () => rowOf(pfp, 'Touhou').querySelector('.pfp-chip');
+  assert.equal(chip().textContent, 'post-search', 'whole in the table');
+  toSmallCards(pfp);
+  assert.deepEqual(
+      [...chip().children].map((each) =>
+        [each.textContent, each.getAttribute('aria-hidden'), each.className]),
+      [['post…', 'true', ''], ['post-search', null, 'pfp-chip-name']]);
+  assert.equal(chip().title, 'post-search');
+  assert.equal(chip().dataset.type, 'post-search', 'its colour stays');
+  // A pool fits.
+  assert.equal(rowOf(pfp, 'A pool').querySelector('.pfp-chip').textContent,
+      'pool');
+  // Back to cards: whole again.
+  pfp.$('.pfp-view-cards').click();
+  assert.equal(chip().textContent, 'post-search');
+  assert.equal(chip().hasAttribute('title'), false);
+  // A reload in small cards cuts the new rows' chips too.
+  toSmallCards(pfp);
+  const before = chip();
+  pfp.probe('notifyPagesChanged')();
+  await waitFor(() => chip() !== before);
+  assert.equal(chip().title, 'post-search');
+});
+
 test('each type chip names its type for its colour: the list, the ' +
     'quick panel and the save dialog', async () => {
   const pfp = await openList(SAMPLE);

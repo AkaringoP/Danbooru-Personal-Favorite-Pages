@@ -3704,6 +3704,17 @@ body {
     text-overflow: ellipsis;
   }
 
+  /* A chip cut to four letters keeps its whole name for a screen
+     reader, unseen (fitTypeChips). */
+  .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-chip .pfp-chip-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   /* The memo button is its icon alone, its name in its label. */
   .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-memo-toggle {
     display: inline-flex;
@@ -3774,6 +3785,17 @@ body {
     .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-memo-toggle {
       min-width: 36px;
       min-height: 44px;
+    }
+
+    /* The chip keeps room for four letters beside the wider ⋯: "comm…"
+       took 54px of 50 (Chrome, 1280px). ⋯'s icon sits in the middle of
+       its 36px, so the gap stays to the eye. */
+    .pfp-page.pfp-cards.pfp-compact .pfp-table tr.pfp-row > td.pfp-col-actions {
+      margin-left: 0;
+    }
+
+    .pfp-page.pfp-cards.pfp-compact .pfp-table .pfp-col-type .pfp-chip {
+      padding-inline: 5px;
     }
   }
 }
