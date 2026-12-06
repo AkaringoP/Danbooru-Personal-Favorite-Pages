@@ -1018,8 +1018,10 @@ export function createListView(
       // Firefox on Android hands a tap on empty space to a button a few
       // millimetres away, which opened ⋯ from a tap beside it. With a
       // click listener of its own the row counts as tappable, so a tap
-      // on its empty part stays there and does nothing.
-      onclick: () => {},
+      // on its empty part stays there and does nothing. The same
+      // listener ticks the row on a Ctrl, ⌘ or Shift click.
+      onmousedown: (event: MouseEvent) => selection.holdRowPress(event),
+      onclick: (event: MouseEvent) => selection.pressRow(event, page.id),
     });
     const handle = draggable ? drag.makeHandle(row, page.title) : null;
     row.append(
@@ -1239,8 +1241,10 @@ export function createListView(
         .filter(Boolean)
         .join(' '),
       'data-id': folder.id,
-      // As a page's row (Firefox on Android's retargeted taps).
-      onclick: () => {},
+      // As a page's row (Firefox on Android's retargeted taps, a Ctrl,
+      // ⌘ or Shift click).
+      onmousedown: (event: MouseEvent) => selection.holdRowPress(event),
+      onclick: (event: MouseEvent) => selection.pressRow(event, folder.id),
     });
     const counts = [
       countOf(pages, 'page'),

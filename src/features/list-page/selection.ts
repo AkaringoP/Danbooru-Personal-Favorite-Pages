@@ -24,6 +24,24 @@ import {createSlide} from './slide';
 import {folderOfPage, isFolderEntry, tableRows} from './state';
 import type {ListEntry, ListState} from './state';
 
+/**
+ * What in a row keeps its own click when Ctrl, ⌘ or Shift is held: links
+ * (a new tab or window), buttons, the tick and the drag handle.
+ */
+const OWN_CLICKS = [
+  'a',
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'label',
+  'summary',
+  '[role="button"]',
+  '[contenteditable]',
+  '.pfp-select-box',
+  '.pfp-handle',
+].join(', ');
+
 /** What the select-all box and its ▾ menu tick. */
 type Kind = 'all' | 'pages' | 'folders';
 
@@ -54,6 +72,20 @@ export interface Selection {
   clear(): void;
   /** Whether a finger slides along the marks (slide.ts): no redraw. */
   isSliding(): boolean;
+  /**
+   * A row's click: with Ctrl (⌘ on a Mac) held it ticks or unticks the
+   * row, with Shift the rows from the last one pressed, as a tick's
+   * Shift+click does; on a link or a button, or with no key held, it does
+   * nothing here (user request, 2026-12-06).
+   * @param event
+   * @param id The row's page or folder.
+   */
+  pressRow(event: MouseEvent, id: string): void;
+  /**
+   * A row's mousedown: where its click is to tick, the browser selects
+   * no text (Shift) and no table cell (Firefox's Ctrl).
+   */
+  holdRowPress(event: MouseEvent): void;
   /** Closes the menu of the bulk actions (⋯ on a phone). */
   closeMenu(): void;
 }
@@ -356,6 +388,42 @@ export function createSelection(
     const box = makeSelectBox(tick);
     slide.attach(box, id);
     return box;
+  }
+
+  /**
+   * @param event A click or a mousedown on a row.
+   * @return What it ticks: the row, the rows from the last one pressed,
+   *     or nothing (no Ctrl, ⌘ or Shift held; Alt held; another button;
+   *     on a link, a button or the tick, which keep their own click:
+   *     Ctrl+click on a title still opens a tab).
+   */
+  function rowPress(event: MouseEvent): 'one' | 'range' | null {
+    if (event.button !== 0 || event.altKey || slide.isSliding()) return null;
+    if (!event.shiftKey && !event.ctrlKey && !event.metaKey) return null;
+    const target = event.target as Element | null;
+    if (!target?.closest || target.closest(OWN_CLICKS)) return null;
+    return event.shiftKey ? 'range' : 'one';
+  }
+
+  /**
+   * @param event
+   * @param id
+   */
+  function pressRow(event: MouseEvent, id: string) {
+    const how = rowPress(event);
+    if (!how) return;
+    event.preventDefault();
+    const ticked = !selected.has(id);
+    const range = how === 'range' ? rangeTo(id) : [];
+    setTicks(
+      new Map((range.length ? range : [id]).map(each => [each, ticked])),
+      id,
+    );
+  }
+
+  /** @param event */
+  function holdRowPress(event: MouseEvent) {
+    if (rowPress(event)) event.preventDefault();
   }
 
   /**
@@ -702,6 +770,8 @@ export function createSelection(
     setMatches,
     makeTick,
     isSliding: () => slide.isSliding(),
+    pressRow,
+    holdRowPress,
     closeMenu: () => {
       moreMenu.close();
       kindMenu.close();

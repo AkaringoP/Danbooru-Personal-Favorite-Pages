@@ -4,6 +4,11 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.6.2] - 2026-12-06
+
+### Added
+- **Tick a row by clicking it with a key held**, in every view of the list page and inside folders: **Ctrl+click** (**⌘+click** on a Mac) ticks or unticks the row, and **Shift+click** ticks or unticks every row from the last one you pressed, as Shift+click on the tick box already did. Click anywhere on the row but its links and buttons: Ctrl+click on a title still opens it in a new tab. A click with no key held does nothing, as before; on a phone, slide along the round marks.
+
 ## [2.6.1] - 2026-12-06
 
 ### Changed
