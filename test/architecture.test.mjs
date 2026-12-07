@@ -34,11 +34,12 @@ const LAYERS = [
   ['main.ts', 8],
 ];
 
-/** The only modules that may call fetch (CLAUDE.md: two requests). */
-const FETCH_ALLOWED = new Set([
-  'boot/document-start.ts',  // a topic's post count, ?page=last
-  'features/danbooru-api.ts',  // the daily checks, the tag memo lookups
-]);
+/**
+ * The only module that may call fetch: every same-origin request goes
+ * through its pageFetch (the daily checks, the watches, the tag memo
+ * lookups, and document-start's latest forum page; v2.6.4).
+ */
+const FETCH_ALLOWED = new Set(['features/danbooru-api.ts']);
 
 /** Page objects no module's top level may touch. */
 const PAGE_GLOBALS = new Set(['document', 'window', 'location', 'history',
@@ -204,7 +205,7 @@ test('a brand is cast to only by its gate', () => {
   assert.deepEqual(found, []);
 });
 
-test('fetch only in the modules that make the two requests', () => {
+test('fetch only in the module that makes Danbooru requests', () => {
   const found = new Set();
   for (const file of files) {
     if (identifiers(parsed.get(file)).some(({text}) => text === 'fetch')) {
@@ -219,6 +220,15 @@ test('fetch only in the modules that make the two requests', () => {
 
 /** Where the manager's APIs may be used (feature E, E.1). */
 const GM_ALLOWED = 'features/sync/';
+
+/**
+ * Elsewhere, only the page's window, for a request sent as the page sends
+ * it (pageFetch, v2.6.4), and never through an import from '$', which
+ * would add a grant to the header.
+ */
+const PAGE_WINDOW_ALLOWED = new Map([
+  ['features/danbooru-api.ts', new Set(['unsafeWindow'])],
+]);
 
 /**
  * @param {!ts.SourceFile} source
@@ -249,6 +259,7 @@ test('the manager\'s APIs only in features/sync/', () => {
         'unsafeWindow'].sort(), 'the check finds each kind');
   const outside = files.filter((file) => !file.startsWith(GM_ALLOWED))
       .flatMap((file) => managerUses(parsed.get(file))
+          .filter((use) => !PAGE_WINDOW_ALLOWED.get(file)?.has(use))
           .map((use) => `${file}: ${use}`));
   assert.deepEqual(outside, []);
 });

@@ -4,6 +4,21 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.6.4] - 2026-12-07
+
+Written against Danbooru's code at danbooru/danbooru `863ec6c` (its session cookie, `config/initializers/session_store.rb`).
+
+### Fixed
+- **On Firefox, the script's checks with Danbooru now go as you, logged in.**
+  - In Firefox (Tampermonkey for Android among the managers) a userscript's own requests go out as the extension, without Danbooru's login cookie, so Danbooru answered as to a visitor who is not logged in.
+  - Every saved forum topic showed **NEW** again a few minutes after it was read.
+  - A watched search of more than two tags could not be checked.
+  - Topics for Gold accounts and above read as **Unavailable**.
+  - The script now sends them as the page itself does. The script still sends Danbooru nothing but these reads.
+
+### Changed
+- The header also asks for `unsafeWindow`, the page's own window, which these requests go through. A userscript manager may ask about it on update.
+
 ## [2.6.3] - 2026-12-06
 
 ### Changed
