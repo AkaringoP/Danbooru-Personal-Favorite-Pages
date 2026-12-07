@@ -42,11 +42,11 @@ test('the published header keeps what tells installs apart', () => {
     'license', 'icon', 'description']) {
     assert.deepEqual(published[key], v1[key], key);
   }
-  // v1.x and v2.0–2.3 had `@grant none`; feature E (v2.4) asks for these
-  // and nothing more.
+  // v1.x and v2.0–2.3 had `@grant none`; feature E (v2.4) asks for the
+  // GM_ four, and v2.6.4 for the page's window (pageFetch); nothing more.
   assert.deepEqual(v1.grant, ['none']);
   assert.deepEqual(published.grant, ['GM_deleteValue', 'GM_getValue',
-    'GM_setValue', 'GM_xmlhttpRequest']);
+    'GM_setValue', 'GM_xmlhttpRequest', 'unsafeWindow']);
   assert.deepEqual(published.connect, ['github.com', 'api.github.com',
     'gist.githubusercontent.com']);
   const buildUrl = `${REPO_URL}/raw/refs/heads/build/` +

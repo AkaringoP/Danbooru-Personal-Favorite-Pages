@@ -115,13 +115,16 @@ const PAGE = (title, body) => `<!doctype html><html><head>
  * A stand-in Response with what the script reads.
  * @param {*} data
  * @param {number=} status
- * @return {{ok: boolean, status: number, json: function(): !Promise<*>}}
+ * @return {{ok: boolean, status: number, json: function(): !Promise<*>,
+ *     text: function(): !Promise<string>}} The script reads the text and
+ *     parses it in its own realm (getJson, v2.6.4).
  */
 export function jsonResponse(data, status = 200) {
   return {
     ok: status >= 200 && status < 300,
     status,
     json: async () => data,
+    text: async () => JSON.stringify(data),
   };
 }
 

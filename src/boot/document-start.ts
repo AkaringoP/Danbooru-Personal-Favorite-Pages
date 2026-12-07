@@ -17,6 +17,7 @@ import {
 } from '../config';
 import {isLatest, isReportUrl, openableUrl} from '../model/latest';
 import {injectStyles} from '../ui/dom';
+import {getJson} from '../features/danbooru-api';
 import {showToast} from '../ui/toast';
 import {retitleListPage} from '../features/list-page/title';
 
@@ -60,15 +61,10 @@ export function openLatestForumPage(): void {
     // appears; this catches that late one too.
     document.addEventListener('DOMContentLoaded', uncloak, {once: true});
   };
-  fetch(`/forum_topics/${match[1]}.json?only=response_count`, {
-    credentials: 'same-origin',
-    headers: {Accept: 'application/json'},
-  })
-    .then(response => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json() as Promise<{response_count?: unknown}>;
-    })
-    .then(({response_count: count}) => {
+  getJson(`/forum_topics/${match[1]}.json?only=response_count`)
+    .then(answer => {
+      const count = (answer as {response_count?: unknown} | null)
+        ?.response_count;
       if (!Number.isFinite(count)) throw new Error('no response_count');
       // A finite number, as just checked.
       const page = Math.max(Math.ceil((count as number) / perPage), 1);

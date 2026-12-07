@@ -15,7 +15,7 @@
 
 The script uses your existing Danbooru login; each account has a list of its own.
 
-**Permissions**: the list itself needs none. **Sync through GitHub**, off until you turn it on, needs the manager's requests to `github.com`, `api.github.com` and `gist.githubusercontent.com` and its own storage (`GM_xmlhttpRequest`, `GM_getValue`, `GM_setValue`, `GM_deleteValue`), for the sign-in and the token. Your manager may show these when it installs or updates the script, or ask the first time sync reaches GitHub.
+**Permissions**: the list itself needs only `unsafeWindow`, the page's own window, so its checks with Danbooru (status, new items, unread topics) go as you, logged in, as the page's own requests do (since v2.6.4; without it Firefox sends them as a visitor who is not logged in). **Sync through GitHub**, off until you turn it on, needs the manager's requests to `github.com`, `api.github.com` and `gist.githubusercontent.com` and its own storage (`GM_xmlhttpRequest`, `GM_getValue`, `GM_setValue`, `GM_deleteValue`), for the sign-in and the token. Your manager may show these when it installs or updates the script, or ask the first time sync reaches GitHub.
 
 > **Official source.** The install link above — the `build` branch of this repository — is the only official copy. A script with the same name hosted anywhere else is not published by this project; it runs with your Danbooru session, so don't install it. The `testbuild` branch carries work-in-progress builds that are published automatically before review; use it only if you are testing a change on purpose.
 

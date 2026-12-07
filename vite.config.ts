@@ -41,7 +41,8 @@ function devVersion(): string {
 // @name, @namespace, @match and @run-at match the v1.x header to the letter:
 // Tampermonkey tells scripts apart by name and namespace. @grant and
 // @connect changed in v2.4 (feature E); @homepageURL and @supportURL came
-// with the move to this repository (v2.4.1).
+// with the move to this repository (v2.4.1); @grant unsafeWindow came in
+// v2.6.4.
 export default defineConfig(({mode}) => {
   const isDev = mode === 'development';
   return {
@@ -87,6 +88,10 @@ export default defineConfig(({mode}) => {
             'GM_getValue',
             'GM_setValue',
             'GM_deleteValue',
+            // The page's window, for Danbooru requests sent as the page
+            // sends them, with its login (pageFetch in
+            // features/danbooru-api.ts, v2.6.4).
+            'unsafeWindow',
           ],
           connect: [
             'github.com',
