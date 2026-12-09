@@ -4,6 +4,11 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.6.5] - 2026-12-09
+
+### Fixed
+- **Pages other userscripts draw on Danbooru can be saved**: MistypedTagFixer's typo list (`/typo_list`) and HighlightImportantTags' admin page (`/important_tags`). Those scripts draw them over Danbooru's "page not found" page, so saving them was refused with `This is an error page.`
+
 ## [2.6.4] - 2026-12-07
 
 Written against Danbooru's code at danbooru/danbooru `863ec6c` (its session cookie, `config/initializers/session_store.rb`).

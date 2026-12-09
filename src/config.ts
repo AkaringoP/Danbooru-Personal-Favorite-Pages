@@ -293,6 +293,16 @@ export const DENY_RULES: readonly DenyRule[] = Object.freeze([
 ]);
 // body[data-action] values of Danbooru's static error pages (Resolved 15).
 export const ERROR_ACTIONS = new Set(['not-found', 'error']);
+// Pages another userscript draws over Danbooru's 404, as this one draws
+// LIST_PATH: savable although Danbooru answers them as an error page.
+// Each is matched as its script matches it, against the path and query
+// (AkaringoP/JavaScripts at 9395c3f): MistypedTagFixer's typo list (its
+// LIST_PATH, `@match …/typo_list*`: the path exactly, any query) and
+// HighlightImportantTags' admin page (`@match …/important_tags`: no query).
+export const SCRIPT_PAGES: readonly RegExp[] = [
+  /^\/typo_list(?:\?|$)/,
+  /^\/important_tags$/,
+];
 // body[data-action] values of a form page. create / update show up when a
 // failed submit re-renders the form at the collection URL (Resolved 17).
 export const FORM_ACTIONS = new Set(['new', 'edit', 'create', 'update']);
