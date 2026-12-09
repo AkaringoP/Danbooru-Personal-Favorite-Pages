@@ -1,5 +1,10 @@
 // The page being viewed and whether it can be saved (phase 2, T2.4 #11).
-import {ERROR_ACTIONS, FORM_ACTIONS, SAVABLE_FORM_PATTERN} from '../config';
+import {
+  ERROR_ACTIONS,
+  FORM_ACTIONS,
+  SAVABLE_FORM_PATTERN,
+  SCRIPT_PAGES,
+} from '../config';
 import {getCurrentUser} from '../model/user';
 import {routedPath, sanitizeUrl} from '../model/url';
 import type {UrlCheck} from '../model/url';
@@ -21,7 +26,14 @@ export function checkCurrentPage(): UrlCheck {
   if (!checked.ok) return checked;
   const {controller, action} = document.body.dataset;
   // A missing attribute matches no action; the Sets hold strings only.
-  if (controller === 'static' && ERROR_ACTIONS.has(action as string)) {
+  // A page another userscript draws over the 404 is the page it shows,
+  // whether or not that script has drawn it yet (both start on
+  // DOMContentLoaded, in the manager's order).
+  if (
+    controller === 'static' &&
+    ERROR_ACTIONS.has(action as string) &&
+    !isScriptPage(checked.url)
+  ) {
     return {ok: false, reason: 'errorPage'};
   }
   if (
@@ -31,4 +43,13 @@ export function checkCurrentPage(): UrlCheck {
     return {ok: false, reason: 'form'};
   }
   return checked;
+}
+
+/**
+ * Whether a URL is a page another userscript draws over Danbooru's 404.
+ * @param url
+ */
+function isScriptPage(url: string): boolean {
+  const {pathname, search} = new URL(url);
+  return SCRIPT_PAGES.some(page => page.test(pathname + search));
 }

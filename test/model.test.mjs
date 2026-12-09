@@ -79,6 +79,24 @@ test('the open page can be saved unless the page itself says no', () => {
       {controller: 'static', action: 'not-found'}), 'errorPage');
   assert.equal(reason('/posts/1',
       {controller: 'static', action: 'error'}), 'errorPage');
+  // Pages other userscripts draw over the 404, as their scripts match
+  // them. MistypedTagFixer's typo list, with any query; another form of
+  // its path is not what that script draws on.
+  assert.equal(reason('/typo_list',
+      {controller: 'static', action: 'not-found'}), at('/typo_list'));
+  assert.equal(reason('/typo_list?tab=2',
+      {controller: 'static', action: 'not-found'}), at('/typo_list?tab=2'));
+  assert.equal(reason('/typo_list/',
+      {controller: 'static', action: 'not-found'}), 'errorPage');
+  assert.equal(reason('/typo_list.html',
+      {controller: 'static', action: 'not-found'}), 'errorPage');
+  // HighlightImportantTags' admin page, whose script runs without a query.
+  assert.equal(reason('/important_tags',
+      {controller: 'static', action: 'not-found'}), at('/important_tags'));
+  assert.equal(reason('/important_tags?a=1',
+      {controller: 'static', action: 'not-found'}), 'errorPage');
+  assert.equal(reason('/important_tags/',
+      {controller: 'static', action: 'not-found'}), 'errorPage');
   // A failed submit re-renders the form at the collection's address.
   assert.equal(reason('/forum_topics',
       {controller: 'forum-topics', action: 'create'}), 'form');
@@ -97,6 +115,10 @@ test('a title comes from the tab, without Danbooru\'s suffix', () => {
   const suggest = (title, path = '/pools/1') =>
     loadScript({url: at(path), title}).probe(`suggestTitle('${at(path)}')`);
   assert.equal(suggest('Touhou Wiki | Danbooru'), 'Touhou Wiki');
+  // MistypedTagFixer names its typo list's tab at document-start.
+  assert.equal(suggest('Typo list | Danbooru', '/typo_list'), 'Typo list');
+  assert.equal(suggest('Important tags admin | Danbooru', '/important_tags'),
+      'Important tags admin');
   assert.equal(suggest(''), '/pools/1');
   assert.equal(suggest('https://danbooru.donmai.us/pools/1'), '/pools/1',
       'a tab showing its address has no title to offer');
