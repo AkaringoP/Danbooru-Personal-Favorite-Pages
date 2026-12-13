@@ -4,6 +4,14 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.6.6] - 2026-12-13
+
+Written against Danbooru's code at danbooru/danbooru `70794d9`, the live site's: its new tag box (`TagEditorComponent`, `5ae5759`) and the colored tag input beta (`514a1bc`, forum topic 39095).
+
+### Fixed
+- **The memo flags follow the tag box again at once** when the related tags or autocomplete change it. Danbooru's new tag box dropped the counter the flags listened to, so they caught up only up to a second later.
+- **With the colored tag input beta on, the memo flags no longer push the coloured tags off the text** in the "Edit tags" window. The flags now stand above the box, not inside it.
+
 ## [2.6.5] - 2026-12-09
 
 ### Fixed

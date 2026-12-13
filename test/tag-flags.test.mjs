@@ -2,9 +2,11 @@
  * Tag memo flags on Danbooru's post edit form (A2.6, A2.7): the row before
  * the related tags, flags for the tags in the box that have memos, their
  * categories, and following the box as it changes. The form follows
- * danbooru/danbooru bbd9f40 posts/partials/show/_edit.html.erb and
+ * danbooru/danbooru 70794d9 posts/partials/show/_edit.html.erb,
+ * TagEditorComponent (with and without the colored tag input beta) and
  * related_tags/_container.html.erb; the edit dialog follows posts.js
- * open_edit_dialog / close_edit_dialog.
+ * open_edit_dialog / close_edit_dialog. The counter before 5ae5759
+ * (tag_counter.js) is the `old` form.
  */
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,21 +18,38 @@ import {
 /**
  * The post page's edit section, tags as given; hidden as a post page has
  * it until the Edit tab (posts/show.html.erb, danbooru/danbooru 03c4210).
+ * `colored`: the colored tag input beta's box round the tag box;
+ * `old`: the counter and layout before 5ae5759.
  */
-function editForm(tags, related = '', hidden = false) {
+function editForm(tags, related = '', hidden = false,
+    {colored = false, old = false} = {}) {
   const style = hidden ? ' style="display: none;"' : '';
-  return `<section id="edit"${style}><form id="form" class="simple_form"
- action="/posts/1" method="post">
-<div class="input fixed-width-container">
+  const box = `<div class="input text optional post_tag_string">
+  <textarea id="post_tag_string" name="post[tag_string]">${tags}</textarea>
+ </div>`;
+  const editor = old ? `
  <div class="flex justify-between">
   <span class="inline-flex"><label for="post_tag_string">Tags</label>
    <a id="open-edit-dialog" href="#">»</a></span>
   <span data-tag-counter data-for="#post_tag_string" class="text-muted text-sm">
    <span class="tag-count">0 / 20 tags</span></span>
  </div>
- <div class="input stacked-input post_tag_string">
-  <textarea id="post_tag_string" name="post[tag_string]">${tags}</textarea>
+ ${box}` : `
+<div class="tag-editor">
+ <div class="flex justify-between">
+  <span class="inline-flex gap-1 items-center">
+   <label for="post_tag_string">Tags</label>
+   <a id="open-edit-dialog" href="#">»</a></span>
+  <span class="tag-count text-muted text-sm">0 / 20 tags</span>
  </div>
+ ${colored ? `<div class="colored-tag-input">
+  <div class="colored-tag-input-overlay" aria-hidden="true"></div>
+  ${box}
+ </div>` : box}
+</div>`;
+  return `<section id="edit"${style}><form id="form" class="simple_form"
+ action="/posts/1" method="post">
+<div class="input fixed-width-container">${editor}
 </div>
 <div class="input"><input type="submit" value="Submit"></div>
 <div id="related-tags-container" class="related-tags fixed-width-container">
@@ -59,11 +78,11 @@ after(async () => {
  * and categories for the tags it is asked about.
  */
 async function postPage(tags, {related = '', saved = SAVED, fetch,
-  reducedMotion = false, hidden = false} = {}) {
+  reducedMotion = false, hidden = false, colored = false, old = false} = {}) {
   const indexedDB = await seededDatabase(saved);
   const pfp = loadScript({
     url: `${SITE}/posts/1`, indexedDB, reducedMotion,
-    body: danbooruBody(editForm(tags, related, hidden)),
+    body: danbooruBody(editForm(tags, related, hidden, {colored, old})),
     fetch: fetch ?? (async (url) => url.startsWith('/artists.json') ?
       jsonResponse([{id: 10, name: 'zun'}]) :
       jsonResponse([{name: 'touhou', category: 3}, {name: 'smile', category: 0},
@@ -157,6 +176,64 @@ test('typing, related tags and silent changes all move the flags',
       assert.deepEqual(flags(pfp), ['touhou:3']);
     });
 
+/**
+ * Resolves just after the once-a-second comparison has read the tag box,
+ * so a change made then is caught by it only a second later: a test that
+ * sees the flags follow sooner shows something else told them.
+ */
+async function justAfterPoll(pfp) {
+  const field = pfp.$('#post_tag_string');
+  const {get, set} = Object.getOwnPropertyDescriptor(
+      pfp.window.HTMLTextAreaElement.prototype, 'value');
+  await new Promise((resolve) => {
+    Object.defineProperty(field, 'value', {
+      configurable: true,
+      get() {
+        delete field.value;
+        resolve();
+        return get.call(this);
+      },
+      set(text) {
+        set.call(this, text);
+      },
+    });
+  });
+}
+
+test('the counter tells the flags of a related tag', async () => {
+  // tag_editor.js: setTagString sets the value and fires a jQuery-only
+  // event; Alpine writes the new count into `.tag-count`.
+  const pfp = await postPage('touhou');
+  await waitFor(() => flags(pfp).length === 1);
+  await justAfterPoll(pfp);
+  pfp.$('#post_tag_string').value = 'touhou smile';
+  pfp.$('.tag-editor .tag-count').textContent = '2 / 20 tags';
+  await waitFor(() => flags(pfp).length === 2, 600);
+});
+
+test('the counter before 5ae5759 still tells the flags', async () => {
+  const pfp = await postPage('touhou', {old: true});
+  await waitFor(() => flags(pfp).length === 1);
+  await justAfterPoll(pfp);
+  pfp.$('#post_tag_string').value = 'touhou smile';
+  pfp.$('[data-tag-counter] .tag-count').textContent = '2 / 20 tags';
+  await waitFor(() => flags(pfp).length === 2, 600);
+});
+
+test('the colored tag input\'s overlay tells the flags of a swapped tag',
+    async () => {
+      // Autocomplete swaps a word for another with a jQuery-only input
+      // event: the count stays, but colored_tag_input.js draws the
+      // overlay again.
+      const pfp = await postPage('touhou', {colored: true});
+      await waitFor(() => flags(pfp).length === 1);
+      await justAfterPoll(pfp);
+      pfp.$('#post_tag_string').value = 'smile';
+      const overlay = pfp.$('.colored-tag-input-overlay');
+      overlay.replaceChildren(pfp.document.createTextNode('smile'));
+      await waitFor(() => flags(pfp)[0] === 'smile:0', 600);
+    });
+
 test('no tags with memos: the row is hidden', async () => {
   const pfp = await postPage('1girl solo');
   await settle(50);
@@ -214,6 +291,25 @@ test('in the edit dialog the row sits between "Tags" and the box',
       await waitFor(() =>
         pfp.$('#pfp-tag-flags').nextElementSibling.id ===
           'related-tags-container');
+    });
+
+test('in the edit dialog the row stays out of the colored tag input',
+    async () => {
+      // colored_tag_input.js places its overlay over the tag box when the
+      // box's size changes; a row inside its box, above the tag box, would
+      // move the text and leave the colours behind.
+      const pfp = await postPage('touhou', {colored: true});
+      await waitFor(() => flags(pfp).length === 1);
+      const {document} = pfp;
+      const dialog = document.createElement('div');
+      dialog.id = 'edit-dialog';
+      dialog.append(document.getElementById('form'));
+      document.body.append(dialog);
+      await waitFor(() => pfp.$('#pfp-tag-flags').nextElementSibling ===
+        pfp.$('.colored-tag-input'));
+      assert.equal(pfp.$('.colored-tag-input #pfp-tag-flags'), null);
+      assert.equal(pfp.$('#pfp-tag-flags').parentElement,
+          pfp.$('.tag-editor'));
     });
 
 test('the row keeps its own display whatever is written on it', async () => {

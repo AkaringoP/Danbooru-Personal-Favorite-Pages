@@ -1,12 +1,15 @@
 // Tag memo flags (A2.6, A2.7): on Danbooru's upload page and post edit
 // form, every tag in the tag box that has a memo (a saved wiki or artist
 // page) gets an index flag in a row just before the related tags. Danbooru
-// markup from danbooru/danbooru bbd9f40, unchanged at 03c4210 (checked
-// 2026-12-04): the tag box `#post_tag_string`,
-// `#related-tags-container` (_container.html.erb, upload_post_component),
-// the tag counter `[data-tag-counter]` (tag_counter.js), and the edit
-// dialog `#edit-dialog`, which takes the same `form#form` node and gives
-// it back on close (posts.js open_edit_dialog / close_edit_dialog).
+// markup from danbooru/danbooru 70794d9 (the live site, checked
+// 2026-12-13): the tag box `#post_tag_string` in `.tag-editor` with its
+// counter `.tag-count` (TagEditorComponent, tag_editor.js; before
+// 5ae5759 the counter was `[data-tag-counter]`, tag_counter.js), the
+// colored tag input beta's `.colored-tag-input` round the box
+// (colored_tag_input.js, 514a1bc), `#related-tags-container`
+// (_container.html.erb, upload_post_component), and the edit dialog
+// `#edit-dialog`, which takes the same `form#form` node and gives it back
+// on close (posts.js open_edit_dialog / close_edit_dialog).
 import {LOG_PREFIX} from '../config';
 import {
   buildMemoIndex,
@@ -22,7 +25,17 @@ import {createFlagRow} from './tag-flag-row';
 
 const TAG_FIELD = '#post_tag_string';
 const RELATED_TAGS = '#related-tags-container';
-const TAG_COUNTER = `[data-tag-counter][data-for="${TAG_FIELD}"]`;
+/** The tag box's counter in its `.tag-editor`. */
+const TAG_COUNT = '.tag-count';
+/** The counter before 5ae5759, for a Danbooru that still has it. */
+const OLD_TAG_COUNTER = `[data-tag-counter][data-for="${TAG_FIELD}"]`;
+/**
+ * The colored tag input beta (colored_tag_input.js, 514a1bc): a box round
+ * the tag box whose overlay draws the tags in colour behind it, redrawn on
+ * every change, the jQuery-only ones included.
+ */
+const COLORED_INPUT = '.colored-tag-input';
+const COLORED_OVERLAY = '.colored-tag-input-overlay';
 const EDIT_DIALOG = '#edit-dialog';
 /**
  * A post search's hidden quick edit form: a tag box with no related tags
@@ -72,14 +85,19 @@ function isShown(element: Element): boolean {
 /**
  * Puts the row where it belongs: just before the related tags; in the
  * edit dialog, between the "Tags" line and the tag box, as the dialog's
- * top part is what stays in view.
+ * top part is what stays in view. With the colored tag input the row goes
+ * before its box, never in it: the overlay is placed over the tag box
+ * once, when the box's size changes, so a row above the box inside it
+ * would leave the colours a row's height off the text.
  * @param row
  * @param field The tag box.
  */
 function placeRow(row: HTMLElement, field: HTMLElement): void {
   const inDialog = field.closest(EDIT_DIALOG) !== null;
   const anchor = inDialog
-    ? (field.closest('div.input') ?? field.parentElement)
+    ? (field.closest(COLORED_INPUT) ??
+      field.closest('div.input') ??
+      field.parentElement)
     : document.querySelector(RELATED_TAGS);
   if (anchor && row.nextElementSibling !== anchor) anchor.before(row);
 }
@@ -171,15 +189,20 @@ export async function initTagFlags(user: User): Promise<void> {
 
   // Typing (a native input event), and everything else that changes the
   // box through Danbooru's own code: the related tags and autocomplete
-  // fire jQuery-only events, but the tag counter rewrites its text each
-  // time (tag_counter.js update).
+  // fire jQuery-only events, but the counter's text follows the number of
+  // tags (tag_editor.js updateTagCount), and the colored tag input's
+  // overlay is drawn again on every change (colored_tag_input.js render).
+  // A word swapped for another changes neither the count nor, without the
+  // beta, anything else: the once-a-second comparison catches it.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const soon = () => {
     clearTimeout(timer);
     timer = setTimeout(() => refresh(), INPUT_DELAY_MS);
   };
   field.addEventListener('input', soon);
-  const counter = document.querySelector(TAG_COUNTER);
+  const counter =
+    field.closest('.tag-editor')?.querySelector(TAG_COUNT) ??
+    document.querySelector(OLD_TAG_COUNTER);
   if (counter) {
     new MutationObserver(soon).observe(counter, {
       childList: true,
@@ -187,6 +210,8 @@ export async function initTagFlags(user: User): Promise<void> {
       characterData: true,
     });
   }
+  const overlay = field.closest(COLORED_INPUT)?.querySelector(COLORED_OVERLAY);
+  if (overlay) new MutationObserver(soon).observe(overlay, {childList: true});
   setInterval(() => refresh(), POLL_MS);
 
   // The edit dialog: opening adds jQuery UI's wrapper to <body>; closing
