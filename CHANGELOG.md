@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **On a phone, a double tap on the Danbooru logo opens the quick panel.** On a phone the panel button is hidden in Danbooru's closed menu, so this is a quicker way in.
   - A single tap still takes you to the front page, after a moment (0.3 s) of waiting for a second tap.
   - On a PC, and for a click with a key held, the logo works as before.
+  - Turn it off with **Logo double tap** at the foot of the panel on a phone, or **Logo opens the panel on a phone** in Help & Settings → Settings. Off, the logo goes to the front page at once.
 
 ## [2.6.6] - 2026-12-13
 

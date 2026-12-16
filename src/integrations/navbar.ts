@@ -288,7 +288,8 @@ export function initNavItem(user: User): void {
 /**
  * A double tap on the site's logo opens the panel on a phone (v2.7.0, user
  * request 2026-12-16): there Danbooru keeps the panel button in its closed
- * menu. A single tap still goes home, once DOUBLE_TAP_MS has passed with
+ * menu. Settings' `logoPanel` (also the drawer's footer) turns it off. A
+ * single tap still goes home, once DOUBLE_TAP_MS has passed with
  * no second tap. In the PC layout, and for a click from the keyboard, with
  * a key held or with another button, the logo is left as it is. The logo
  * is `a#app-logo` (navbar_component.html.erb, danbooru/danbooru 70794d9).
@@ -308,6 +309,7 @@ export function initLogoTap(): void {
   });
   logo.addEventListener('click', event => {
     if (
+      !app.settings.logoPanel ||
       !isMobileLayout() ||
       event.defaultPrevented ||
       event.detail === 0 ||

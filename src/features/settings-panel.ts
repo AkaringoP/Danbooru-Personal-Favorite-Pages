@@ -17,7 +17,8 @@ type Switch =
   | 'quickSave'
   | 'openLatest'
   | 'newFirst'
-  | 'confirmRemove';
+  | 'confirmRemove'
+  | 'logoPanel';
 
 /** The switches, in the order shown, with what each one does. */
 const SWITCHES: ReadonlyArray<{key: Switch; name: string; note: string}> = [
@@ -59,6 +60,13 @@ const SWITCHES: ReadonlyArray<{key: Switch; name: string; note: string}> = [
     key: 'confirmRemove',
     name: 'Ask before removing a page',
     note: 'Removing one saved page asks first. Removing several always asks.',
+  },
+  {
+    key: 'logoPanel',
+    name: 'Logo opens the panel on a phone',
+    note:
+      'Double-tap the Danbooru logo to open the quick panel. A single tap ' +
+      'goes home a moment later; off, it goes at once.',
   },
 ];
 

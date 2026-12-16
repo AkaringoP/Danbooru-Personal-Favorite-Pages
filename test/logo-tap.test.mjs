@@ -16,8 +16,8 @@ after(async () => {
   for (const pfp of opened) pfp.close();
 });
 
-async function open({phone = true, loggedIn = true} = {}) {
-  const indexedDB = await seededDatabase([
+async function open({phone = true, loggedIn = true, indexedDB} = {}) {
+  indexedDB ??= await seededDatabase([
     {url: '/posts?tags=touhou', title: 'Touhou'},
   ]);
   const pfp = loadScript({
@@ -89,4 +89,40 @@ test('a logged-out visitor\'s logo is left as it is', async () => {
   const pfp = await open({loggedIn: false});
   assert.equal(tap(pfp).defaultPrevented, false);
   assert.equal(pfp.$('#app-logo').classList.contains('pfp-logo'), false);
+});
+
+test('the drawer\'s footer turns the double tap off and on', async () => {
+  const indexedDB = await seededDatabase([
+    {url: '/posts?tags=touhou', title: 'Touhou'},
+  ]);
+  const pfp = await open({indexedDB});
+  tap(pfp);
+  tap(pfp, 2);
+  const box = pfp.$('.pfp-drawer .pfp-popover-logo input');
+  assert.ok(box, 'a checkbox between Close and Manage');
+  assert.equal(box.checked, true, 'on at first');
+  assert.equal(box.closest('label').nextElementSibling,
+      pfp.$('.pfp-popover-manage'));
+  box.click();
+  await waitFor(async () =>
+    (await pfp.probe('getSettings')()).logoPanel === false);
+  pfp.$('.pfp-popover-close').click();
+  await waitFor(() => !pfp.$('.pfp-popover'));
+  // Off: the logo is a plain link again, with no wait.
+  assert.equal(tap(pfp).defaultPrevented, false);
+  await settle(DOUBLE_TAP_MS + 100);
+  assert.deepEqual(pfp.navigations, []);
+
+  // Another page of the browser reads it off, and the box shows it.
+  const next = await open({indexedDB});
+  assert.equal(tap(next).defaultPrevented, false);
+  next.$('#main-menu .pfp-nav-panel').click();
+  assert.equal(next.$('.pfp-popover-logo input').checked, false);
+});
+
+test('the PC panel has no logo switch', async () => {
+  const pfp = await open({phone: false});
+  pfp.$('#main-menu .pfp-nav-panel').click();
+  assert.ok(pfp.$('.pfp-popover'));
+  assert.equal(pfp.$('.pfp-popover-logo'), null);
 });

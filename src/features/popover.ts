@@ -42,6 +42,7 @@ import {app, overlays, stateRefreshers, syncArrivals} from '../registry';
 import {listAllFolders} from '../storage/folders';
 import {listPageStates} from '../storage/page-state';
 import {findSavedPage, listPages} from '../storage/pages';
+import {saveSettings} from '../storage/settings';
 import {
   describeError,
   ensureStyles,
@@ -59,6 +60,7 @@ import {
 import {makeIcon} from '../ui/icons';
 import {makeNewChip, makeStatusChips} from '../ui/status';
 import {countOf} from '../ui/text';
+import {showToast} from '../ui/toast';
 import {openHelpDialog} from './help';
 import {folderHref} from './list-page/address';
 import {defaultOrder, emptyListMessage, rememberOrder} from './order';
@@ -156,6 +158,39 @@ export function openPopover({
   if (!user || isOverlayOpen()) return false;
   renderPopover(user, {drawer, focusFilter});
   return true;
+}
+
+/**
+ * The drawer's switch for opening it by a double tap on the logo (v2.7.0,
+ * user request 2026-12-16), as Settings' `logoPanel`: saved at once, and
+ * put back with a toast if saving fails.
+ * @return The checkbox and its label.
+ */
+function makeLogoSwitch(): HTMLElement {
+  const box = makeElement('input', {
+    type: 'checkbox',
+    checked: app.settings.logoPanel,
+  });
+  box.addEventListener('change', () => {
+    const before = app.settings;
+    app.settings = {...app.settings, logoPanel: box.checked};
+    saveSettings({logoPanel: box.checked}).catch(err => {
+      console.error(LOG_PREFIX, err);
+      app.settings = before;
+      box.checked = before.logoPanel;
+      showToast(describeError(err), {error: true});
+    });
+  });
+  return makeElement(
+    'label',
+    {
+      className: 'pfp-check pfp-popover-logo',
+      title:
+        'Double-tap the Danbooru logo to open this panel. Off, the logo ' +
+        'goes home at once.',
+    },
+    [box, 'Logo double tap'],
+  );
 }
 
 function renderPopover(
@@ -391,6 +426,7 @@ function renderPopover(
               onclick: () => close(),
             })
           : null,
+        drawer ? makeLogoSwitch() : null,
         manage,
       ]),
     ],

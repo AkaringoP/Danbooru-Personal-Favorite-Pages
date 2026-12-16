@@ -163,6 +163,11 @@ export interface Settings {
    * review R41). Removing several always asks.
    */
   confirmRemove: boolean;
+  /**
+   * On a phone, a double tap on the site's logo opens the panel (v2.7.0);
+   * off, the logo goes home at once. Also in the drawer's footer.
+   */
+  logoPanel: boolean;
   /** Rows on a list page. */
   pageSize: PageSize;
   /** The list page's view, last picked beside the order (feature G). */
@@ -209,6 +214,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   openLatest: true,
   newFirst: true,
   confirmRemove: true,
+  logoPanel: true,
   pageSize: 20,
   listLayout: 'table',
 });
