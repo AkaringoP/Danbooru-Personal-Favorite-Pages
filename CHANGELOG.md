@@ -4,6 +4,11 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.7.1] - 2026-12-16
+
+### Changed
+- **The switch at the foot of the panel on a phone now says what it does**: **Logo double tap**, with *opens this panel* under it in small letters. It still fits on one line between Close and Manage.
+
 ## [2.7.0] - 2026-12-16
 
 ### Added

@@ -100,6 +100,10 @@ test('the drawer\'s footer turns the double tap off and on', async () => {
   tap(pfp, 2);
   const box = pfp.$('.pfp-drawer .pfp-popover-logo input');
   assert.ok(box, 'a checkbox between Close and Manage');
+  assert.equal(box.closest('label').textContent.replace(/\s+/g, ' '),
+      'Logo double tap opens this panel', 'a name and what it does');
+  assert.ok(pfp.$('.pfp-popover-logo .pfp-popover-logo-note'),
+      'the second line is its own, smaller one');
   assert.equal(box.checked, true, 'on at first');
   assert.equal(box.closest('label').nextElementSibling,
       pfp.$('.pfp-popover-manage'));
