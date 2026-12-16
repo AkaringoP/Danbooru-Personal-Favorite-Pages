@@ -66,7 +66,7 @@ import {updateAliasedWiki} from './integrations/alias';
 import {checkCurrentPage} from './integrations/current-page';
 import {loadSettings, onGlobalKeydown} from './integrations/hotkeys';
 import {initMessageMenus} from './integrations/message-menu';
-import {initNavItem} from './integrations/navbar';
+import {initLogoTap, initNavItem} from './integrations/navbar';
 import {initProfileRow} from './integrations/profile';
 import {initShortcutsHelp} from './integrations/shortcuts';
 import {initSiteMapLink} from './integrations/sitemap';
@@ -241,6 +241,7 @@ function init(): void {
   if (location.pathname === LIST_PATH) void initListPage(user);
   if (!user) return;
   initNavItem(user);
+  initLogoTap();
   initMessageMenus(user);
   void initTagFlags(user);
   void initProfileRow(user);
@@ -378,6 +379,7 @@ if (import.meta.env.MODE === 'test') {
     isWatchDue,
     knownCategories,
     initNavItem,
+    initLogoTap,
     keepAlias,
     latestByDefault,
     listAllRecords,

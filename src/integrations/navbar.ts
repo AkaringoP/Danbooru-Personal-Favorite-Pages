@@ -1,6 +1,8 @@
 // Navbar item (PLAN D9-B) (phase 2, T2.4 #11).
 import {
+  APP_LOGO_ID,
   DOUBLE_CLICK_MS,
+  DOUBLE_TAP_MS,
   LIST_HOTKEY,
   LIST_PATH,
   LONG_PRESS_MS,
@@ -281,4 +283,54 @@ export function initNavItem(user: User): void {
   }
   if (button) trackCurrentPage(user, button);
   trackNewItems(user, panelButton);
+}
+
+/**
+ * A double tap on the site's logo opens the panel on a phone (v2.7.0, user
+ * request 2026-12-16): there Danbooru keeps the panel button in its closed
+ * menu. A single tap still goes home, once DOUBLE_TAP_MS has passed with
+ * no second tap. In the PC layout, and for a click from the keyboard, with
+ * a key held or with another button, the logo is left as it is. The logo
+ * is `a#app-logo` (navbar_component.html.erb, danbooru/danbooru 70794d9).
+ */
+export function initLogoTap(): void {
+  const logo = document.getElementById(APP_LOGO_ID);
+  if (!logo || logo.tagName !== 'A') {
+    console.warn(LOG_PREFIX, 'navbar #app-logo not found');
+    return;
+  }
+  // No double-tap zoom on it, which would take the second tap.
+  logo.classList.add('pfp-logo');
+  let pointer = '';
+  let timer: ReturnType<typeof setTimeout> | 0 = 0;
+  logo.addEventListener('pointerdown', event => {
+    pointer = event.pointerType;
+  });
+  logo.addEventListener('click', event => {
+    if (
+      !isMobileLayout() ||
+      event.defaultPrevented ||
+      event.detail === 0 ||
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (timer) {
+      clearTimeout(timer);
+      timer = 0;
+      // A tap leaves the filter unfocused, as the panel button's does.
+      openPopover({drawer: true, focusFilter: pointer !== 'touch'});
+      return;
+    }
+    const home = (logo as HTMLAnchorElement).href;
+    timer = setTimeout(() => {
+      timer = 0;
+      location.assign(home);
+    }, DOUBLE_TAP_MS);
+  });
 }

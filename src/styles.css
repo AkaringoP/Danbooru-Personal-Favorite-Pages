@@ -4387,6 +4387,12 @@ body {
     order: 1;
     margin-left: auto;
   }
+
+  /* The site's logo: a double tap opens the panel (v2.7.0), so the
+     browser's double-tap zoom must not take the second tap. */
+  #app-logo.pfp-logo {
+    touch-action: manipulation;
+  }
 }
 
 /* === Tag memo flags (A2) ===================================================

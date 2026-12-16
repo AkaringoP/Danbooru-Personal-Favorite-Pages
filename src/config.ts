@@ -674,6 +674,15 @@ export const LONG_PRESS_MS = 1200;
 // DOUBLE_CLICK_MS but within the system's (500 ms by default on Windows),
 // which landed on the dialog the first click opened (final review R21).
 export const BACKDROP_GRACE_MS = 500;
+/**
+ * A second tap on the site's logo within this time opens the panel on a
+ * phone, and a single tap goes home only after it (v2.7.0). A finger's
+ * double tap is slower than a mouse's double click: Android counts one
+ * within 300 ms (ViewConfiguration's DOUBLE_TAP_TIMEOUT).
+ */
+export const DOUBLE_TAP_MS = 300;
+/** Danbooru's logo link (navbar_component.html.erb, 70794d9). */
+export const APP_LOGO_ID = 'app-logo';
 // How far from the first the second press of a double click or tap may
 // land and still count as its second half (the panel's folder changes,
 // final review FR6); a press farther off is another press.

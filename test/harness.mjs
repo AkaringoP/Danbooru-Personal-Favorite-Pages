@@ -14,7 +14,8 @@
  * the page (jsdom cannot navigate, and its Location cannot be stubbed).
  *
  * Danbooru markup in the fixtures below follows danbooru/danbooru at
- * bbd9f40: app/components/navbar_component/navbar_component.html.erb,
+ * bbd9f40 (the logo, `#app-name-header`, at 70794d9):
+ * app/components/navbar_component/navbar_component.html.erb,
  * app/views/static/not_found.html.erb, app/views/layouts/default.html.erb.
  */
 import {readFileSync} from 'node:fs';
@@ -83,7 +84,10 @@ export function danbooruBody(content = '', {loggedIn = true} = {}) {
     `<a id="nav-${id}" class="py-1.5 px-3" href="${href}">${text}</a>`;
   const account = loggedIn ? link('my-account', '/profile', 'My Account') :
       link('login', '/login', 'Login');
-  return `<header id="top"><nav id="nav" class="desktop-only mt-2">
+  return `<header id="top"><div id="app-name-header"
+ class="inline-flex items-center gap-2"><a id="app-logo" href="/"><img
+ class="h-9" alt=""></a><a id="app-name" href="/">Danbooru</a></div>
+<nav id="nav" class="desktop-only mt-2">
 <div id="main-menu" class="flex flex-wrap items-center px-5 sm:p-2">
 ${account}
 ${link('posts', '/posts', 'Posts')}
