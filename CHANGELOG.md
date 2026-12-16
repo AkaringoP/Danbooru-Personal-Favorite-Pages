@@ -4,6 +4,14 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.7.0] - 2026-12-16
+
+### Added
+- **On a phone, a double tap on the Danbooru logo opens the quick panel.** On a phone the panel button is hidden in Danbooru's closed menu, so this is a quicker way in.
+  - A single tap still takes you to the front page, after a moment (0.3 s) of waiting for a second tap.
+  - On a PC, and for a click with a key held, the logo works as before.
+  - Turn it off with **Logo double tap** at the foot of the panel on a phone, or **Logo opens the panel on a phone** in Help & Settings → Settings. Off, the logo goes to the front page at once.
+
 ## [2.6.6] - 2026-12-13
 
 Written against Danbooru's code at danbooru/danbooru `70794d9`, the live site's: its new tag box (`TagEditorComponent`, `5ae5759`) and the colored tag input beta (`514a1bc`, forum topic 39095).

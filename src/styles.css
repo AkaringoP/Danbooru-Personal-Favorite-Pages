@@ -1246,6 +1246,13 @@ body {
   margin-left: auto;
 }
 
+/* The drawer's switch for the logo's double tap (v2.7.0), halfway
+   between Close and Manage: their auto margins share the room. */
+.pfp-popover .pfp-popover-logo {
+  margin-left: auto;
+  font-size: inherit;
+}
+
 /* The drawer's Close (final review R49): a tap away is not the only
    way out. Looks like Manage beside it. */
 .pfp-popover .pfp-popover-close {
@@ -3876,7 +3883,8 @@ body {
   }
 
   .pfp-popover .pfp-popover-manage,
-  .pfp-popover .pfp-popover-close {
+  .pfp-popover .pfp-popover-close,
+  .pfp-popover .pfp-popover-logo {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -4386,6 +4394,12 @@ body {
   .pfp-nav-item .pfp-nav-panel {
     order: 1;
     margin-left: auto;
+  }
+
+  /* The site's logo: a double tap opens the panel (v2.7.0), so the
+     browser's double-tap zoom must not take the second tap. */
+  #app-logo.pfp-logo {
+    touch-action: manipulation;
   }
 }
 

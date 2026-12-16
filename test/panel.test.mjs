@@ -492,8 +492,11 @@ test('the drawer has a Close button; the desktop panel needs none (R49)',
       await waitFor(() => optionsOf(pfp).length === 4);
       const close = pfp.$('.pfp-popover-footer .pfp-popover-close');
       assert.equal(close.textContent, 'Close');
+      // The logo's switch stands between them (v2.7.0).
       assert.equal(close.nextElementSibling,
-          pfp.$('.pfp-popover-manage'), 'beside Manage');
+          pfp.$('.pfp-popover-logo'), 'then the logo switch');
+      assert.equal(close.nextElementSibling.nextElementSibling,
+          pfp.$('.pfp-popover-manage'), 'then Manage');
       close.click();
       assert.equal(panelOf(pfp), null);
       await waitFor(() => pops === 1, 1000);

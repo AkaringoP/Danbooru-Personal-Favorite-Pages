@@ -58,6 +58,7 @@ export function readSettings(stored: unknown): Settings {
     openLatest: flag(row.openLatest, DEFAULT_SETTINGS.openLatest),
     newFirst: flag(row.newFirst, DEFAULT_SETTINGS.newFirst),
     confirmRemove: flag(row.confirmRemove, DEFAULT_SETTINGS.confirmRemove),
+    logoPanel: flag(row.logoPanel, DEFAULT_SETTINGS.logoPanel),
     pageSize: PAGE_SIZES.includes(row.pageSize as PageSize)
       ? (row.pageSize as PageSize)
       : DEFAULT_SETTINGS.pageSize,
@@ -98,6 +99,7 @@ export function saveSettings(partial: Partial<Settings>): Promise<Settings> {
           openLatest: next.openLatest,
           newFirst: next.newFirst,
           confirmRemove: next.confirmRemove,
+          logoPanel: next.logoPanel,
           pageSize: next.pageSize,
           listLayout: next.listLayout,
         },
