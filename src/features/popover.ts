@@ -189,7 +189,18 @@ function makeLogoSwitch(): HTMLElement {
         'Double-tap the Danbooru logo to open this panel. Off, the logo ' +
         'goes home at once.',
     },
-    [box, 'Logo double tap'],
+    [
+      box,
+      // Two lines (v2.7.1): the name, and what it does under it in small
+      // muted letters, so it says what it is in the width of one line.
+      makeElement('span', {className: 'pfp-popover-logo-text'}, [
+        makeElement('span', {}, ['Logo double tap']),
+        ' ',
+        makeElement('span', {className: 'pfp-popover-logo-note'}, [
+          'opens this panel',
+        ]),
+      ]),
+    ],
   );
 }
 

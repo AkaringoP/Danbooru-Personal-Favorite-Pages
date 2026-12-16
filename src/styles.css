@@ -1253,6 +1253,19 @@ body {
   font-size: inherit;
 }
 
+/* Its label in two lines (v2.7.1): the name, then what it does, small
+   and muted, both inside the 44px a finger needs. */
+.pfp-popover-logo-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.pfp-popover-logo-note {
+  font-size: 0.8em;
+  color: var(--pfp-muted-text-color);
+}
+
 /* The drawer's Close (final review R49): a tap away is not the only
    way out. Looks like Manage beside it. */
 .pfp-popover .pfp-popover-close {
