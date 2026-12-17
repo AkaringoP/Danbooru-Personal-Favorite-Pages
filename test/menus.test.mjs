@@ -415,3 +415,32 @@ test('the ? window is noticed when Danbooru fills it in later', async () => {
   assert.equal(dialog.querySelector('.pfp-shortcuts h2').textContent,
       'Favorite Pages');
 });
+
+test('the ? window Danbooru opens as a dialog component gets the box too',
+    async () => {
+      const loaded = loadScript({
+        url: `${SITE}/posts`, title: 'Posts | Danbooru',
+        body: danbooruBody('<div id="c-posts"></div>'),
+      });
+      await pageReady(loaded);
+
+      // dialog_component.html.erb (danbooru 5ea9b78): Dialog.open appends
+      // the filled <dialog> to <body>. A flag dialog is left alone.
+      const make = (content) => {
+        const dialog = loaded.document.createElement('dialog');
+        dialog.className = 'dialog-component flex-col p-0 rounded shadow-lg';
+        dialog.innerHTML = '<div class="dialog-titlebar"></div>' +
+            `<div class="dialog-content">${content}</div>`;
+        loaded.document.body.appendChild(dialog);
+        return dialog;
+      };
+      make('<h2>Flag Post</h2>');
+      await settle();
+      assert.equal(loaded.$('.pfp-shortcuts'), null);
+
+      const dialog = make(SHORTCUTS);
+      await waitFor(() => dialog.querySelector('.pfp-shortcuts') !== null);
+      assert.equal(dialog.querySelectorAll('.pfp-shortcuts').length, 1);
+      assert.equal(dialog.querySelector('.pfp-shortcuts').previousElementSibling
+          .querySelector('h2').textContent, 'Favorite Groups');
+    });
