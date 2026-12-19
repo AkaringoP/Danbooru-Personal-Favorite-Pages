@@ -51,7 +51,8 @@ test('the Settings tab lists every setting, as stored', async () => {
   const names = [...panel.querySelectorAll('.pfp-setting-name')]
       .map((n) => n.textContent);
   assert.deepEqual(names, ['Memo at the top of saved pages',
-    'Memo flags while tagging', 'Quick save', 'Latest page and date',
+    'Memo flags while tagging', 'Quick save', 'Favorite Pages in the menu',
+    'Latest page and date',
     'NEW pages first in the panel', 'Ask before removing a page',
     'Logo opens the panel on a phone', 'Rows on a list page',
     'Sync through GitHub']);
@@ -89,6 +90,37 @@ test('rows on a list page: the list redraws with the new number',
       select.value = '50';
       select.dispatchEvent(new pfp.window.Event('change', {bubbles: true}));
       await waitFor(() => pfp.$$('.pfp-row').length === 50);
+    });
+
+test('Favorite Pages in the menu: off hides the words, not the buttons',
+    async () => {
+      const indexedDB = await browser({});
+      const pfp = await page('/favorite_pages', indexedDB, NOT_FOUND);
+      const link = pfp.$('#nav-favorite-pages');
+      assert.equal(link.hidden, false, 'on by default');
+      const panel = await openSettings(pfp);
+      const box = panel.querySelector('input[name=navLabel]');
+      assert.equal(box.checked, true);
+      box.click();
+      // At once, in this tab: the menu above the window follows.
+      assert.equal(link.hidden, true);
+      assert.ok(pfp.$('#nav-favorite-pages-panel'), 'the panel button stays');
+      await waitFor(async () =>
+        (await pfp.probe('getSettings')()).navLabel === false);
+
+      // Another page reads it: the words are gone, the buttons are there.
+      const next = await page('/posts?tags=touhou', indexedDB);
+      await waitFor(() => next.$('#nav-favorite-pages').hidden);
+      assert.ok(next.$('#nav-favorite-pages-save'));
+      assert.ok(next.$('#nav-favorite-pages-panel'));
+      assert.equal(next.window.getComputedStyle(
+          next.$('#nav-favorite-pages')).display, 'none');
+
+      // On again: back at once.
+      box.click();
+      assert.equal(link.hidden, false);
+      await waitFor(async () =>
+        (await pfp.probe('getSettings')()).navLabel === true);
     });
 
 test('quick save off: a click opens the dialog at once, never saves',

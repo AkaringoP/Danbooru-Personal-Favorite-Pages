@@ -18,7 +18,7 @@ import type {RejectReason} from '../config';
 import {openPopover} from '../features/popover';
 import type {ActiveRecord} from '../model/record';
 import type {User} from '../model/user';
-import {app, stateRefreshers} from '../registry';
+import {app, settingsListeners, stateRefreshers} from '../registry';
 import {listNewItemPages} from '../storage/page-state';
 import {findSavedPage} from '../storage/pages';
 import {isMobileLayout, makeElement} from '../ui/dom';
@@ -201,9 +201,10 @@ function addQuickSave(button: HTMLElement): void {
 /**
  * The Favorite Pages items in Danbooru's main menu, right after "More »":
  * a button that saves the page being viewed, a button that opens the
- * quick list, and the link to the list page. On a desktop they sit in
- * that order; the phone menu puts the panel button at the row's right end
- * and slides the list in from the right (Resolved 38, 39). The phone menu
+ * quick list, and the link to the list page (hidden when Settings'
+ * navLabel is off). On a desktop they sit in that order; the phone menu
+ * puts the panel button at the row's right end and slides the list in
+ * from the right (Resolved 38, 39). The phone menu
  * shows the same #main-menu, so this one insertion covers both
  * (Resolved 13).
  * @param user
@@ -281,6 +282,13 @@ export function initNavItem(user: User): void {
     console.warn(LOG_PREFIX, 'navbar "More »" not found');
     menu.appendChild(item);
   }
+  // Settings' navLabel hides the words, the buttons staying (v2.8.0). It
+  // is known once the stored settings load, and followed when changed.
+  const showLabel = () => {
+    link.hidden = !app.settings.navLabel;
+  };
+  settingsListeners.add(showLabel);
+  void app.settingsReady.then(showLabel);
   if (button) trackCurrentPage(user, button);
   trackNewItems(user, panelButton);
 }
