@@ -53,6 +53,12 @@ export function runAll(callbacks: Set<() => void>): void {
  */
 export const syncArrivals = new Set<() => void>();
 
+/**
+ * Called when Settings changes a setting in this tab (or puts one back),
+ * so what shows it on the page follows at once (v2.8.0: the menu's label).
+ */
+export const settingsListeners = new Set<() => void>();
+
 /** Re-syncs every saved-state indicator after the list changed. */
 export function notifyPagesChanged(): void {
   runAll(stateRefreshers);

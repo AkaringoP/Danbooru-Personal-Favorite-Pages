@@ -400,23 +400,24 @@ test('settings: only known fields are kept, damage falls back',
   assert.deepEqual(defaults, {defaultSort: 'custom',
     defaultSortDir: 'desc', showMemoBand: true, showTagFlags: true,
     quickSave: true, openLatest: true, newFirst: true, confirmRemove: true,
-    logoPanel: true, pageSize: 20, listLayout: 'table'},
+    logoPanel: true, navLabel: true, pageSize: 20, listLayout: 'table'},
   'every switch on, 20 rows, a table');
   for (const damaged of [null, [], 'x', {defaultSort: 'nope',
     defaultSortDir: 'up', showMemoBand: 'no', showTagFlags: 1,
     quickSave: null, openLatest: 'yes', newFirst: 0, confirmRemove: 'no',
-    logoPanel: 'off', pageSize: 30, listLayout: 'grid',
+    logoPanel: 'off', navLabel: 'no', pageSize: 30, listLayout: 'grid',
     hotkeySave: {code: 'KeyX', shiftKey: false}}]) {
     assert.deepEqual(read(damaged), defaults);
   }
   assert.deepEqual(read({defaultSort: 'title', defaultSortDir: 'desc',
     showMemoBand: false, showTagFlags: false, quickSave: false,
     openLatest: false, newFirst: false, confirmRemove: false,
-    logoPanel: false, pageSize: 100, listLayout: 'cards'}), {
+    logoPanel: false, navLabel: false, pageSize: 100,
+    listLayout: 'cards'}), {
     defaultSort: 'title', defaultSortDir: 'desc', showMemoBand: false,
     showTagFlags: false, quickSave: false, openLatest: false,
-    newFirst: false, confirmRemove: false, logoPanel: false, pageSize: 100,
-    listLayout: 'cards'});
+    newFirst: false, confirmRemove: false, logoPanel: false, navLabel: false,
+    pageSize: 100, listLayout: 'cards'});
   assert.equal(read({listLayout: 'compact'}).listLayout, 'compact',
       'small cards (G.3)');
   await pfp.probe('saveSettings')({defaultSort: 'type'});

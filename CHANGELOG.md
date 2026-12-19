@@ -4,12 +4,17 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
-## [2.7.2] - Unreleased
+## [2.8.1] - Unreleased
 
 Written against Danbooru's code at danbooru/danbooru `dcf6114`, the live site's on 2026-12-17.
 
 ### Fixed
 - **The window the `?` key opens lists the Favorite Pages keys again.** Since 2026-12-15 Danbooru opens its keyboard shortcuts in a new kind of window (`5ea9b78`), which the script did not recognise; the box was still on the `/static/keyboard_shortcuts` page itself.
+
+## [2.8.0] - 2026-12-19
+
+### Added
+- **The words "Favorite Pages" in Danbooru's menu can be hidden**: untick **Favorite Pages in the menu** in Help & Settings → Settings. The bookmark and list buttons stay, and the list page still opens from **Manage** at the foot of the quick panel, the site map and the count on your profile page. On by default, as before.
 
 ## [2.7.1] - 2026-12-16
 
