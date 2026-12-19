@@ -1387,6 +1387,13 @@ body {
   align-items: center;
 }
 
+/* Settings' navLabel off (v2.8.0): the link goes, the buttons stay.
+   !important: a menu rule by id that sets the links' display would
+   otherwise show it again. */
+.pfp-nav-item > a[hidden] {
+  display: none !important;
+}
+
 .pfp-nav-item .pfp-nav-button {
   display: inline-flex;
   align-items: center;

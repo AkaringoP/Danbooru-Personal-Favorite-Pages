@@ -168,6 +168,12 @@ export interface Settings {
    * off, the logo goes home at once. Also in the drawer's footer.
    */
   logoPanel: boolean;
+  /**
+   * The menu shows the words "Favorite Pages", the link to the list page,
+   * beside the save and panel buttons (v2.8.0, user request 2026-12-19);
+   * off, only the two buttons stay.
+   */
+  navLabel: boolean;
   /** Rows on a list page. */
   pageSize: PageSize;
   /** The list page's view, last picked beside the order (feature G). */
@@ -215,6 +221,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   newFirst: true,
   confirmRemove: true,
   logoPanel: true,
+  navLabel: true,
   pageSize: 20,
   listLayout: 'table',
 });

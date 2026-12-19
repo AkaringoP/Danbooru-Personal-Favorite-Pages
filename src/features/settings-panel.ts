@@ -5,7 +5,7 @@
 import {LOG_PREFIX, PAGE_SIZES} from '../config';
 import type {PageSize, Settings} from '../config';
 import {getCurrentUser} from '../model/user';
-import {app, notifyPagesChanged} from '../registry';
+import {app, notifyPagesChanged, runAll, settingsListeners} from '../registry';
 import {saveSettings} from '../storage/settings';
 import {describeError, makeElement} from '../ui/dom';
 import {showToast} from '../ui/toast';
@@ -15,6 +15,7 @@ type Switch =
   | 'showMemoBand'
   | 'showTagFlags'
   | 'quickSave'
+  | 'navLabel'
   | 'openLatest'
   | 'newFirst'
   | 'confirmRemove'
@@ -41,6 +42,14 @@ const SWITCHES: ReadonlyArray<{key: Switch; name: string; note: string}> = [
     note:
       "Double-click the navbar's save button (hold it on a phone) to " +
       'save without the dialog.',
+  },
+  {
+    key: 'navLabel',
+    name: 'Favorite Pages in the menu',
+    note:
+      'The menu shows the words Favorite Pages, a link to the list, ' +
+      'beside the save and panel buttons. Off, only the buttons stay; ' +
+      "the list opens from the panel's Manage.",
   },
   {
     key: 'openLatest',
@@ -81,11 +90,13 @@ function change(partial: Partial<Settings>, undo: () => void): void {
   app.settings = {...app.settings, ...partial};
   // The list page redraws with its new number of rows.
   if (partial.pageSize !== undefined) notifyPagesChanged();
+  runAll(settingsListeners);
   saveSettings(partial).catch(err => {
     console.error(LOG_PREFIX, err);
     app.settings = before;
     undo();
     if (partial.pageSize !== undefined) notifyPagesChanged();
+    runAll(settingsListeners);
     showToast(describeError(err), {error: true});
   });
 }
