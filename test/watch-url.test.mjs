@@ -40,6 +40,9 @@ test('post searches can be watched unless their order changes', () => {
     // danbooru/danbooru 03c4210; final review R30).
     '/posts?tags=(touhou+order:id_desc)', '/posts?tags=user:"a+order:score"',
     '/posts?post[tags]=touhou', '/posts?tags=touhou&post[tags]=order:score',
+    // Danbooru reads only `tags` since 0dd2471 (2026-12-18): this one
+    // lists every post, newest first.
+    '/posts?post[tags]=touhou+order:score',
   ]) {
     assert.equal(problem(stored(path)), null, path);
   }
@@ -52,7 +55,6 @@ test('post searches can be watched unless their order changes', () => {
     ['/posts?tags=user:"a+b"order:score', 'order'],
     ["/posts?tags=user:'a+b'random:5", 'random'],
     ['/posts?tags=(touhou)+~(order:score+1girl)', 'order'],
-    ['/posts?post[tags]=touhou+order:score', 'order'],
     ['/posts?tags=ordfav:someone', 'order'],
     ['/posts?tags=ordvote:someone', 'order'],
     ['/posts?tags=ordfavgroup:5', 'order'],
@@ -281,8 +283,9 @@ test('"new only" adds the last item seen to the page', () => {
     ['/posts?tags=cat+OR+dog', 5, '/posts?tags=(cat+OR+dog)+id:>5'],
     ['/posts?tags=~cat+~dog', 5, '/posts?tags=~cat+~dog+id:>5'],
     ['/posts?tags=sword_or_shield', 5, '/posts?tags=sword_or_shield+id:>5'],
-    // Danbooru reads post[tags] when there is no tags (posts_controller.rb).
-    ['/posts?post[tags]=touhou', 5, '/posts?tags=touhou+id:>5'],
+    // Danbooru reads only tags (posts_controller.rb, 0dd2471): post[tags]
+    // alone is every post, and the new-only address leaves it out.
+    ['/posts?post[tags]=touhou', 5, '/posts?tags=id:>5'],
     ['/forum_posts?search[topic_id]=1&page=3', 487697,
       '/forum_posts?search[topic_id]=1&search[id_gt]=487697'],
     ['/comments?group_by=comment', 0,

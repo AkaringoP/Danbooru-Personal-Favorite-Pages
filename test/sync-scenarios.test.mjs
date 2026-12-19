@@ -356,9 +356,9 @@ test('a watch kept at an address that can no longer be watched settles ' +
   const github = new FakeGitHub();
   const a = open(github, browser());
   const b = open(github, browser());
-  // v2.3.0 let a post search through `post[tags]` be watched; its order
-  // is read there since (final review R30).
-  const [page] = await seed(a, [{url: '/posts?post[tags]=order:score'}]);
+  // Kept from before a rule: ordfav: sorts as well as filters, which is
+  // read as an order since pre-release check P3.
+  const [page] = await seed(a, [{url: '/posts?tags=ordfav:someone'}]);
   await rewrite(a, page.id, {watch: true});
   await connect(a);
   await sync(a);

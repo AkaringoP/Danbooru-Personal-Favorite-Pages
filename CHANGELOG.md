@@ -4,6 +4,13 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.8.2] - 2026-12-19
+
+Written against Danbooru's code at danbooru/danbooru `0dd2471`; the live site's on 2026-12-19, `745ef3c`, includes it.
+
+### Fixed
+- **A saved post search whose address names its tags as `post[tags]=…` alone is read as Danbooru now reads it: as every post.** Since 2026-12-18 Danbooru takes a search only from `tags=` (`0dd2471`). The bell watched such a page for the tags Danbooru no longer applies, and **NEW** opened a search for them; now both go by the whole post list, as the page itself shows. Addresses with `tags=` are unchanged.
+
 ## [2.8.1] - 2026-12-19
 
 Written against Danbooru's code at danbooru/danbooru `dcf6114`, the live site's on 2026-12-17.

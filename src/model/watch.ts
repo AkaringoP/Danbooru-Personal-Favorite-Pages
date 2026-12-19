@@ -70,13 +70,14 @@ function truthy(value: string | null): boolean {
 }
 
 /**
- * A post search's query as Danbooru takes it: `tags`, or `post[tags]`
- * when there is no `tags` (PostsController#post_set, danbooru/danbooru
- * 03c4210; final review R30).
+ * A post search's query as Danbooru takes it: `tags` only
+ * (PostsController#post_set, danbooru/danbooru 0dd2471, 2026-12-18; it
+ * fell back to `post[tags]` before, final review R30). A page with only
+ * `post[tags]` lists every post, and is read so.
  * @param params
  */
 function postQueryOf(params: URLSearchParams): string {
-  return params.get('tags') ?? params.get('post[tags]') ?? '';
+  return params.get('tags') ?? '';
 }
 
 /**
@@ -426,6 +427,7 @@ export function newItemsUrl(url: string, seenId: number): SanitizedUrl {
   if (POST_SEARCH_PATTERN.test(path)) {
     const tags = postQueryOf(params).trim();
     const query = /(?:^|\s)or(?:\s|$)/i.test(tags) ? `(${tags})` : tags;
+    // Danbooru reads it no more; the new-only address goes without it.
     params.delete('post[tags]');
     params.set('tags', `${query} id:>${seenId}`.trim());
   } else {

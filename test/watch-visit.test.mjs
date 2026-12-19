@@ -102,7 +102,8 @@ test('which post searches are a tag\'s posts', () => {
     ['/posts?tags=touhou&limit=100', 'touhou'],
     ['/posts?tags=re:zero', 're:zero'],
     ['/posts?tags=+touhou+', 'touhou'],
-    ['/posts?post[tags]=touhou', 'touhou'],
+    // Every post: Danbooru reads only tags (0dd2471).
+    ['/posts?post[tags]=touhou', ''],
     ['/posts?tags=touhou&page=2', ''],
     ['/posts?tags=touhou&page=a5', ''],
     ['/posts?tags=touhou+rating:g', ''],
