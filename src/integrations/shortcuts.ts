@@ -12,13 +12,16 @@ import {hotkeyKeys} from '../ui/keys';
 /** Danbooru's keyboard shortcuts page, and our box on it (or its copy). */
 const SHORTCUTS_PATH = '/static/keyboard_shortcuts';
 const SHORTCUTS_SECTION_CLASS = 'pfp-shortcuts';
+/** Danbooru's windows the ? key's shortcuts may be put in. */
+const SHORTCUTS_WINDOWS = 'dialog.dialog-component, .ui-dialog';
 
 /**
  * Danbooru's keyboard shortcuts get a "Favorite Pages" box after
  * "Favorite Groups", built like the boxes around it: on the page itself
  * (/static/keyboard_shortcuts), and in the window the ? key opens over
- * any page, which Danbooru fills from that page's HTML into a jQuery UI
- * dialog appended to <body> (shortcuts.js, Shortcuts.keyboard_shortcuts).
+ * any page, which Danbooru appends to <body> filled from that page's HTML:
+ * a `<dialog class="dialog-component">` (dialog.js, Dialog.open; danbooru
+ * 5ea9b78, 2026-12-15), a jQuery UI `.ui-dialog` before it.
  * The list page's q is left out: it is Danbooru's own "Focus search box",
  * which the list's filter answers.
  */
@@ -27,7 +30,7 @@ export function initShortcutsHelp(): void {
   new MutationObserver(records => {
     for (const {addedNodes} of records) {
       for (const node of addedNodes) {
-        if (node instanceof Element && node.classList.contains('ui-dialog')) {
+        if (node instanceof Element && node.matches(SHORTCUTS_WINDOWS)) {
           addShortcutsBox(node);
         }
       }
