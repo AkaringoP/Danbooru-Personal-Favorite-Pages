@@ -129,7 +129,7 @@ function type(pfp, field, value) {
 test('a watch kept at an address that cannot be watched now can be ' +
     'turned off from its bell (P10)', async () => {
   const {indexedDB} = await database([
-    {url: '/posts?post[tags]=order:score', title: 'Sorted', watch: true},
+    {url: '/posts?tags=ordfav:someone', title: 'Sorted', watch: true},
     {url: '/forum_topics', title: 'Forum', watch: true},
   ]);
   const pfp = await openList(indexedDB);
