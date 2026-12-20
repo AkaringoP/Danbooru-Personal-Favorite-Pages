@@ -50,6 +50,7 @@ import {closePopover} from './features/popover';
 import {closeSaveDialog, makeField} from './features/save-dialog';
 import {
   flagLabel,
+  flagShortLabel,
   matchMemos,
   sortFlags,
   splitTagInput,
@@ -344,6 +345,7 @@ if (import.meta.env.MODE === 'test') {
     fetchTagCategories,
     filterPages,
     flagLabel,
+    flagShortLabel,
     findSavedPage,
     getCurrentUser,
     claimSync,

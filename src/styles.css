@@ -4459,12 +4459,48 @@ body {
   gap: 8px;
 }
 
-.pfp-flag-row > .pfp-icon {
+/* The bookmark before the flags switches their size (v2.9.0). Danbooru's
+   global button rules are out-ranked by the row's class. */
+.pfp-tag-flags button.pfp-flag-size {
+  position: relative;
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  box-sizing: border-box;
+  margin: 0 0 2px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--pfp-muted-text-color);
+  cursor: pointer;
+}
+
+.pfp-tag-flags button.pfp-flag-size:hover,
+.pfp-tag-flags button.pfp-flag-size:active {
+  border-color: var(--default-border-color);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-color);
+}
+
+.pfp-tag-flags button.pfp-flag-size[aria-pressed="true"] {
+  color: var(--link-color);
+}
+
+.pfp-tag-flags button.pfp-flag-size:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
+.pfp-flag-size > .pfp-icon {
   width: 16px;
   height: 16px;
-  margin-bottom: 6px;
-  color: var(--pfp-muted-text-color);
 }
 
 .pfp-flag-strip {
@@ -4506,8 +4542,8 @@ body {
   font: inherit;
   overflow: hidden;
   cursor: pointer;
-  transition: transform 120ms ease, width 200ms ease, margin 200ms ease,
-      opacity 200ms ease, border-width 200ms ease;
+  transition: transform 120ms ease, width 200ms ease, height 200ms ease,
+      margin 200ms ease, opacity 200ms ease, border-width 200ms ease;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -4534,6 +4570,19 @@ body {
   .pfp-tag-flags .pfp-flag {
     width: 26px;
     height: 64px;
+  }
+
+  /* 36px, and 44px to a finger with its edge (R50). */
+  .pfp-tag-flags button.pfp-flag-size {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 0;
+  }
+
+  .pfp-tag-flags button.pfp-flag-size::before {
+    content: "";
+    position: absolute;
+    inset: -4px;
   }
 
   /* The chips that do something (NEW opens the new items, ALIASED its
@@ -4580,6 +4629,61 @@ body {
   font-size: 11px;
   line-height: 1;
   white-space: nowrap;
+}
+
+.pfp-flag-short {
+  display: none;
+}
+
+/* Small flags (Settings' smallFlags, v2.9.0): a square, the cap a band of
+   the category colour, the tag's first two letters across, and the count
+   of memos, when more than one, at the top right. */
+.pfp-tag-flags .pfp-small .pfp-flag {
+  position: relative;
+  height: 22px;
+}
+
+.pfp-small .pfp-flag-cap {
+  height: 4px;
+  font-size: 0;
+}
+
+.pfp-small .pfp-flag-label {
+  display: none;
+}
+
+.pfp-small .pfp-flag-short {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  letter-spacing: -0.3px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.pfp-small .pfp-flag[data-count] .pfp-flag-short {
+  padding-right: 4px;
+}
+
+.pfp-small .pfp-flag[data-count]::after {
+  content: attr(data-count);
+  position: absolute;
+  top: 5px;
+  right: 1px;
+  color: var(--pfp-flag-color);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Square to a finger too (after the rule above, which it out-ranks only
+   by coming later). */
+@media (pointer: coarse) {
+  .pfp-tag-flags .pfp-small .pfp-flag {
+    height: 26px;
+  }
 }
 
 .pfp-tag-flags [data-category] {

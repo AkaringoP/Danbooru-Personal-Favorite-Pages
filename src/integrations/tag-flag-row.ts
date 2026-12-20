@@ -11,12 +11,24 @@
 //   the flag under the finger; the one let go of stays named.
 // - The row scrolls sideways when it overflows: the wheel turns into
 //   sideways scrolling until an end is reached, and cut-off ends fade.
-import {flagLabel} from '../features/tag-memo/parse';
+// - The bookmark before the flags switches them between tall flags and
+//   small squares (Settings' `smallFlags`; v2.9.0, user request
+//   2026-12-20: in the edit dialog the row stands over the tag box).
+import {LOG_PREFIX} from '../config';
+import {flagLabel, flagShortLabel} from '../features/tag-memo/parse';
 import {flagMeta, makeMemoPanel} from '../features/tag-memo/panel';
 import type {PanelFlag} from '../features/tag-memo/panel';
 import type {UserId} from '../model/user';
-import {keepTouches, makeElement, prefersReducedMotion} from '../ui/dom';
+import {app, runAll, settingsListeners} from '../registry';
+import {saveSettings} from '../storage/settings';
+import {
+  describeError,
+  keepTouches,
+  makeElement,
+  prefersReducedMotion,
+} from '../ui/dom';
 import {makeIcon} from '../ui/icons';
+import {showToast} from '../ui/toast';
 
 /** A tap moves no further and lasts no longer (DanbooruInsights' tap). */
 const TAP_MOVE_PX = 15;
@@ -64,7 +76,8 @@ interface Press {
 /**
  * @param flag
  * @return Its button: the category cap (with the count when two pages
- *     hold memos for it) over the film with the tag's first characters.
+ *     hold memos for it) over the film with the tag's first characters;
+ *     a small flag shows the short label and the count from `data-count`.
  */
 function makeFlag(flag: Flag): HTMLElement {
   const count = flag.memos.length;
@@ -76,6 +89,7 @@ function makeFlag(flag: Flag): HTMLElement {
       className: 'pfp-flag',
       'data-category': flag.category ?? 'unknown',
       'data-tag': flag.tag,
+      ...(count > 1 ? {'data-count': String(count)} : {}),
       'aria-label': `Memo for ${flag.tag}`,
       'aria-expanded': 'false',
       // Pressing a flag keeps the tag box's focus and caret.
@@ -90,15 +104,63 @@ function makeFlag(flag: Flag): HTMLElement {
         className: 'pfp-flag-label',
         text: flagLabel(flag.tag),
       }),
+      makeElement('span', {
+        className: 'pfp-flag-short',
+        text: flagShortLabel(flag.tag),
+      }),
     ],
   );
 }
 
 /**
+ * The bookmark before the flags, a switch between tall flags and small
+ * squares: Settings' `smallFlags`, saved at once for this browser and
+ * put back with a toast if saving fails.
+ * @param row The flag row, which carries `pfp-small` while they are small.
+ * @return The switch.
+ */
+function makeSizeSwitch(row: HTMLElement): HTMLElement {
+  const button = makeElement(
+    'button',
+    {
+      // Never `submit`: it sits inside the upload and edit forms.
+      type: 'button',
+      className: 'pfp-flag-size',
+      // Pressing it keeps the tag box's focus and caret, as a flag does.
+      onmousedown: (event: MouseEvent) => event.preventDefault(),
+    },
+    [makeIcon('bookmark')],
+  );
+  const show = () => {
+    const small = app.settings.smallFlags;
+    row.classList.toggle('pfp-small', small);
+    button.setAttribute('aria-pressed', String(small));
+    const label = small ? 'Larger memo flags' : 'Smaller memo flags';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  };
+  button.addEventListener('click', () => {
+    const before = app.settings;
+    const smallFlags = !before.smallFlags;
+    app.settings = {...before, smallFlags};
+    runAll(settingsListeners);
+    saveSettings({smallFlags}).catch(err => {
+      console.error(LOG_PREFIX, err);
+      app.settings = before;
+      runAll(settingsListeners);
+      showToast(describeError(err), {error: true});
+    });
+  });
+  settingsListeners.add(show);
+  show();
+  return button;
+}
+
+/**
  * @param userId
  * @param field The tag box.
- * @return The row: a bookmark, the flags on their baseline, the name line
- *     and the memo panel.
+ * @return The row: the size switch, the flags on their baseline, the name
+ *     line and the memo panel.
  */
 export function createFlagRow(
   userId: UserId,
@@ -127,6 +189,8 @@ export function createFlagRow(
     hidden: true,
   });
   const panelSlot = makeElement('div', {className: 'pfp-flag-panel-slot'});
+  const flagRow = makeElement('div', {className: 'pfp-flag-row'});
+  flagRow.append(makeSizeSwitch(flagRow), strip);
   // The inner box is what the row's height opens and closes on.
   const element = makeElement(
     'div',
@@ -137,10 +201,7 @@ export function createFlagRow(
     },
     [
       makeElement('div', {className: 'pfp-tag-flags-inner'}, [
-        makeElement('div', {className: 'pfp-flag-row'}, [
-          makeIcon('bookmark'),
-          strip,
-        ]),
+        flagRow,
         nameLine,
         panelSlot,
       ]),
@@ -190,6 +251,8 @@ export function createFlagRow(
     const count = flag.memos.length;
     button.querySelector('.pfp-flag-cap')!.textContent =
       count > 1 ? String(count) : '';
+    if (count > 1) button.dataset.count = String(count);
+    else delete button.dataset.count;
   }
 
   const flagOf = (tag: string | null) =>

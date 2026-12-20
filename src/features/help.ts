@@ -306,7 +306,8 @@ export async function openHelpDialog({
         item(
           'When you upload or edit tags, a tag whose saved wiki or ' +
             'artist page has a memo gets a flag above the related tags: ' +
-            'click or tap it to read the memo.',
+            'click or tap it to read the memo. The bookmark before the ' +
+            'flags makes them small squares, and big again.',
         ),
         item(
           'Untick "Show this memo while tagging" in a page\'s save ' +

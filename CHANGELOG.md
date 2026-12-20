@@ -4,6 +4,11 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.9.0] - 2026-12-20
+
+### Added
+- **The memo flags while tagging can be small**: press the bookmark before the flags, and they become small squares with a band of the tag's colour, its first two letters and, when two pages hold memos for it, the count. Press it again for the tall flags. In the post's **Edit tags** window, where the flags stand above the tag box, the row then takes half the height (33 pixels instead of 67). The choice is kept for the browser, on every page with a tag box, and is also in Help & Settings → Settings as **Small memo flags**. Off by default.
+
 ## [2.8.2] - 2026-12-19
 
 Written against Danbooru's code at danbooru/danbooru `0dd2471`; the live site's on 2026-12-19, `745ef3c`, includes it.
