@@ -13,7 +13,7 @@ import {
 } from './harness.mjs';
 
 const KINDS = ['alias', 'post', 'pool', 'forumTopic', 'forumPost',
-  'comment', 'artist', 'bur', 'tag'];
+  'comment', 'artist', 'bur', 'tag', 'pending'];
 
 const PAGES = [
   {url: '/posts/1', title: 'Deleted post'},

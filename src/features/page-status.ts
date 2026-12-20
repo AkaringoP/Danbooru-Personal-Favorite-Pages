@@ -5,7 +5,10 @@
 // moved since its kind's check, or brought in by a sync: the labels are
 // this device's own) is asked about the next time the list or the panel
 // opens, whatever the day, and at once when a sync brings it in while
-// either is open (user request, 2026-12-04). Danbooru's behaviour is from danbooru/danbooru
+// either is open (user request, 2026-12-04). A page whose BUR was still
+// open is asked about again an hour after its check, when the list or the
+// panel opens (awaitsBur; claimed once an hour per browser and account;
+// v2.9.1, user request 2026-12-20). Danbooru's behaviour is from danbooru/danbooru
 // 317f586 (TASK B.1): posts, pools, comments, forum topics and artists
 // come back deleted with is_deleted; a deleted forum post, a topic above
 // the account's level and a BUR whose post was deleted are left out for
@@ -17,6 +20,7 @@
 import {
   BUR_STATUSES,
   LOG_PREFIX,
+  PENDING_CHECK_INTERVAL_MS,
   POST_QUERY_LIMIT,
   QUERY_LIMIT,
   SEARCH_LIST_MAX,
@@ -28,7 +32,12 @@ import type {TargetState} from '../model/page-state';
 import {targetOf, type Target} from '../model/target';
 import {queryLength} from '../model/url';
 import type {User, UserId} from '../model/user';
-import type {CheckScope, ListRead, PageState} from '../model/page-state';
+import {
+  awaitsBur,
+  type CheckScope,
+  type ListRead,
+  type PageState,
+} from '../model/page-state';
 import type {ActiveRecord, PageRecord} from '../model/record';
 import {sortPages} from '../model/order';
 import {describeStatus} from '../model/status';
@@ -370,6 +379,8 @@ interface Checked extends Pick<PageRecord, 'id' | 'url' | 'title'> {
   target: Target;
   /** Never checked at this address: saved, edited or moved since. */
   unchecked: boolean;
+  /** Its BUR was open an hour ago or more, and this run claimed the look. */
+  recheck: boolean;
 }
 
 /**
@@ -469,10 +480,13 @@ async function checkKind(
     console.warn(LOG_PREFIX, `${kind} check unavailable`, err);
     return none;
   }
-  // Not its day, or only those wanted: the pages never checked. Two tabs
-  // opening the list together may both ask about those; the day's check
-  // stays one tab's.
-  const asked = last === null ? pages.filter(page => page.unchecked) : pages;
+  // Not its day, or only those wanted: the pages never checked, and those
+  // whose BUR was open. Two tabs opening the list together may both ask
+  // about the first; the day's check and the hour's stay one tab's.
+  const asked =
+    last === null
+      ? pages.filter(page => page.unchecked || page.recheck)
+      : pages;
   if (!asked.length) return none;
   const keys = [...new Set(asked.map(page => page.target.key))];
   const size = recordChunk(kind);
@@ -597,6 +611,46 @@ export function checkPageStates(
   return run;
 }
 
+/**
+ * The pages whose BUR was open at a check an hour old or more, once this
+ * browser's hourly look is claimed (one tab of several asks).
+ * @param userId
+ * @param saved
+ * @param states
+ * @return Their ids; none when no page is due or the hour is another's.
+ */
+async function openBursDue(
+  userId: UserId,
+  saved: readonly ActiveRecord[],
+  states: ReadonlyMap<string, PageState>,
+): Promise<Set<string>> {
+  const now = Date.now();
+  const due = new Set(
+    saved
+      .filter(({id}) => {
+        const check = states.get(id)?.check;
+        if (!check || !awaitsBur(check)) return false;
+        // A time ahead of now (a clock set back since) holds nothing up.
+        const age = now - check.checkedAt;
+        return age < 0 || age >= PENDING_CHECK_INTERVAL_MS;
+      })
+      .map(({id}) => id),
+  );
+  if (!due.size) return due;
+  try {
+    const last = await claimDailyCheck(
+      userId,
+      'pending',
+      now,
+      PENDING_CHECK_INTERVAL_MS,
+    );
+    return last === null ? new Set() : due;
+  } catch (err) {
+    console.warn(LOG_PREFIX, 'open BUR check unavailable', err);
+    return new Set();
+  }
+}
+
 /** This tab's runs of the checks, one after another. */
 let queue: Promise<unknown> = Promise.resolve();
 /** Runs waiting or running. */
@@ -627,12 +681,20 @@ async function runChecks(
       states = await listPageStates(user.id);
     }
     checked = {pages: saved, states};
+    const recheck = await openBursDue(user.id, saved, states);
     const byKind = new Map<TargetKind, Checked[]>();
     for (const {id, url, title} of saved) {
       const target = targetOf(url);
       if (!target) continue;
       const pages = byKind.get(target.kind) || [];
-      pages.push({id, url, title, target, unchecked: !states.get(id)?.check});
+      pages.push({
+        id,
+        url,
+        title,
+        target,
+        unchecked: !states.get(id)?.check,
+        recheck: recheck.has(id),
+      });
       byKind.set(target.kind, pages);
     }
     for (const kind of ORDER) {

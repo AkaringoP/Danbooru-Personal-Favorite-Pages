@@ -473,7 +473,9 @@ export const ALIAS_NOTICE = 'This tag has been aliased to';
 // kind's last time is a settings row of its own, `<kind>CheckedAt:<userId>`,
 // so it never mixes with the settings or travels in an export ('alias'
 // keeps the row v2.1 and older wrote).
-export type DailyCheckKind = 'alias' | 'purge' | TargetKind;
+// `pending` is the hourly look at pages whose BUR was still open
+// (PENDING_CHECK_INTERVAL_MS).
+export type DailyCheckKind = 'alias' | 'purge' | 'pending' | TargetKind;
 
 // Feature B: what a saved single-record page points at (model/target.ts),
 // checked once a day per kind. A wiki page is checked by its tag.
@@ -510,6 +512,13 @@ export const BUR_STATUSES = Object.freeze([
 ] as const);
 export type BurStatus = (typeof BUR_STATUSES)[number];
 export const DAILY_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/**
+ * Pages whose BUR was still open at their last check (PENDING or N
+ * PENDING) are asked about again this long after it, whenever the list
+ * page or the panel opens (v2.9.1, user request 2026-12-20: a BUR
+ * approved in the morning showed PENDING until the next day's round).
+ */
+export const PENDING_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 // Danbooru requests (features/danbooru-api.ts) go in batches whose list
 // stays under QUERY_MAX_CHARS of the address, well under the usual 8KB
 // request-line limits, and holds no more than a list search takes
