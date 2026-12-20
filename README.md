@@ -97,6 +97,7 @@ A short guide is also inside the script: **Help & Settings** on the list page.
 
 Major and minor versions; every release, fixes included, is in [CHANGELOG.md](CHANGELOG.md).
 
+- **v2.9.0** (2026-12-20) — The memo flags while tagging can be small squares with the tag's first two letters: press the bookmark before them, or tick **Small memo flags** in Settings. In the post's Edit tags window they then push the tag box down by half as much.
 - **v2.8.0** (2026-12-19) — The words "Favorite Pages" in Danbooru's menu can be hidden in Settings; the bookmark and list buttons stay.
 - **v2.7.0** (2026-12-16) — On a phone, a double tap on the Danbooru logo opens the quick panel.
 - **v2.6.0** (2026-12-06) — Cards: the list page shows the list as a table, as cards or as small cards eight to a line, and remembers your pick; cards drag in custom order and onto folders. Each kind of page has a colour of its own, in the list, the quick panel and the save dialog. On small cards a memo opens in a small box with Edit and Remove.

@@ -349,3 +349,70 @@ test('only an overflowing row takes sideways swipes', async () => {
   assert.equal(strip.classList.contains('pfp-overflowing'), true);
   assert.ok(strip.classList.contains('pfp-fade-end'));
 });
+
+test('the bookmark makes the flags small squares, remembered for the ' +
+    'browser (v2.9.0)', async () => {
+  const indexedDB = await seededDatabase(SAVED);
+  const pfp = await postPage({indexedDB});
+  const row = pfp.$('.pfp-flag-row');
+  const size = pfp.$('.pfp-flag-row > button.pfp-flag-size');
+  assert.ok(size, 'the bookmark is a button, before the flags');
+  assert.equal(size.type, 'button', 'never submits the edit form');
+  assert.equal(size.getAttribute('aria-pressed'), 'false');
+  assert.equal(size.getAttribute('aria-label'), 'Smaller memo flags');
+  assert.equal(row.classList.contains('pfp-small'), false, 'tall at first');
+  // Each flag carries both labels; CSS shows one.
+  assert.equal(flag(pfp, 'touhou').querySelector('.pfp-flag-label')
+      .textContent, 'touh…');
+  assert.equal(flag(pfp, 'touhou').querySelector('.pfp-flag-short')
+      .textContent, 'to');
+  assert.equal(flag(pfp, 'zun').dataset.count, '2',
+      'two pages: the count a small flag shows');
+  assert.equal(flag(pfp, 'touhou').dataset.count, undefined);
+
+  // Pressing it keeps the tag box's focus and caret.
+  const field = pfp.$('#post_tag_string');
+  field.focus();
+  const down = new pfp.window.MouseEvent('mousedown',
+      {bubbles: true, cancelable: true});
+  size.dispatchEvent(down);
+  assert.equal(down.defaultPrevented, true);
+  size.click();
+  assert.equal(row.classList.contains('pfp-small'), true);
+  assert.equal(size.getAttribute('aria-pressed'), 'true');
+  assert.equal(size.getAttribute('aria-label'), 'Larger memo flags');
+  assert.equal(pfp.document.activeElement, field);
+  await waitFor(async () =>
+    (await pfp.probe('getSettings')()).smallFlags === true);
+
+  // Another page of the browser starts small.
+  const next = loadScript({
+    url: `${SITE}/uploads/new`, indexedDB,
+    body: danbooruBody(editForm('touhou')),
+    fetch: async () => jsonResponse([{name: 'touhou', category: 3}]),
+  });
+  opened.push(next);
+  await pageReady(next);
+  await waitFor(() => next.$('.pfp-flag[data-tag="touhou"]'));
+  assert.equal(next.$('.pfp-flag-row').classList.contains('pfp-small'), true);
+
+  // And back.
+  size.click();
+  assert.equal(row.classList.contains('pfp-small'), false);
+  await waitFor(async () =>
+    (await pfp.probe('getSettings')()).smallFlags === false);
+});
+
+test('a flag whose memos change count keeps its small count in step',
+    async () => {
+      const pfp = await postPage();
+      await pfp.probe('saveSettings')({smallFlags: true});
+      const record = (await storedRecords(pfp))
+          .find((r) => r.url.endsWith('/wiki_pages/zun'));
+      await pfp.probe('removePages')(1, [record.id]);
+      pfp.probe('notifyPagesChanged')();
+      await waitFor(() => flag(pfp, 'zun') &&
+        flag(pfp, 'zun').dataset.count === undefined);
+      assert.equal(flag(pfp, 'zun').querySelector('.pfp-flag-cap')
+          .textContent, '');
+    });

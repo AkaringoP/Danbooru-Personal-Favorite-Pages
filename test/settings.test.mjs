@@ -51,7 +51,8 @@ test('the Settings tab lists every setting, as stored', async () => {
   const names = [...panel.querySelectorAll('.pfp-setting-name')]
       .map((n) => n.textContent);
   assert.deepEqual(names, ['Memo at the top of saved pages',
-    'Memo flags while tagging', 'Quick save', 'Favorite Pages in the menu',
+    'Memo flags while tagging', 'Small memo flags', 'Quick save',
+    'Favorite Pages in the menu',
     'Latest page and date',
     'NEW pages first in the panel', 'Ask before removing a page',
     'Logo opens the panel on a phone', 'Rows on a list page',
@@ -59,6 +60,7 @@ test('the Settings tab lists every setting, as stored', async () => {
   const box = (name) => panel.querySelector(`input[name=${name}]`);
   assert.equal(box('showMemoBand').checked, true);
   assert.equal(box('quickSave').checked, false);
+  assert.equal(box('smallFlags').checked, false, 'tall flags by default');
   assert.equal(panel.querySelector('select[name=pageSize]').value, '50');
   assert.ok([...panel.querySelectorAll('.pfp-setting-note')]
       .every((n) => n.textContent.length > 10), 'each says what it does');

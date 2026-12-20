@@ -14,6 +14,7 @@ import {makeSyncSection} from './sync/settings-section';
 type Switch =
   | 'showMemoBand'
   | 'showTagFlags'
+  | 'smallFlags'
   | 'quickSave'
   | 'navLabel'
   | 'openLatest'
@@ -35,6 +36,13 @@ const SWITCHES: ReadonlyArray<{key: Switch; name: string; note: string}> = [
       'On the upload page and the tag edit, tags whose wiki or artist ' +
       "page has a memo get a flag. A page's save dialog can still turn " +
       'its own flag off.',
+  },
+  {
+    key: 'smallFlags',
+    name: 'Small memo flags',
+    note:
+      "Small squares with the tag's first two letters, to take less room " +
+      'above the tag box. The bookmark before the flags switches it too.',
   },
   {
     key: 'quickSave',

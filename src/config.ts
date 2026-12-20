@@ -148,6 +148,12 @@ export interface Settings {
   showMemoBand: boolean;
   /** The tag memo flags on the upload page and tag edit (A2). */
   showTagFlags: boolean;
+  /**
+   * The memo flags are small squares with the tag's first two letters
+   * (v2.9.0, user request 2026-12-20: the edit dialog's row pushed the tag
+   * box down); the bookmark at the row's start switches it too.
+   */
+  smallFlags: boolean;
   /** Double-click (or hold) the navbar save button to save at once. */
   quickSave: boolean;
   /** Forum topics and reports save at their latest page and date. */
@@ -216,6 +222,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   // Help & Settings' Settings tab turns these off (or the rows up).
   showMemoBand: true,
   showTagFlags: true,
+  smallFlags: false,
   quickSave: true,
   openLatest: true,
   newFirst: true,

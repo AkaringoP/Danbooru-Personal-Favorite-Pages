@@ -74,6 +74,8 @@ const CATEGORY_RANK = new Map<number | null, number>([
 
 /** Longest flag label before it is cut with "…". */
 const LABEL_CHARS = 4;
+/** A small flag's label: the tag's first characters, never cut with "…". */
+const SHORT_LABEL_CHARS = 2;
 
 /**
  * GroupingTags' syntax, read the way its parser reads it
@@ -281,6 +283,15 @@ export function flagLabel(tag: string): string {
   return chars.length <= LABEL_CHARS
     ? tag
     : `${chars.slice(0, LABEL_CHARS).join('')}…`;
+}
+
+/**
+ * A small flag's label (Settings' `smallFlags`): the tag's first two
+ * characters, as many as fit across a square flag.
+ * @param tag
+ */
+export function flagShortLabel(tag: string): string {
+  return Array.from(tag).slice(0, SHORT_LABEL_CHARS).join('');
 }
 
 /**
