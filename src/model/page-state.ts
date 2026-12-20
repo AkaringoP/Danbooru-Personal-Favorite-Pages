@@ -50,6 +50,21 @@ export interface TargetState {
 }
 
 /**
+ * @param check A page's last check.
+ * @return Whether it found a BUR still open: a BUR page or a forum
+ *     post's BUR pending or being processed, or a topic with pending BURs.
+ *     Such pages are asked about again hourly (PENDING_CHECK_INTERVAL_MS).
+ */
+export function awaitsBur(check: TargetState | undefined): boolean {
+  if (!check) return false;
+  return (
+    check.bur === 'pending' ||
+    check.bur === 'processing' ||
+    (check.pendingBurs ?? 0) > 0
+  );
+}
+
+/**
  * A saved wiki page whose tag was aliased to a tag that is not an
  * artist's (B.5a): it stays where it is until the user picks Replace,
  * Keep or Remove.

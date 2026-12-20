@@ -286,6 +286,111 @@ test('a kind is asked about once a day, by one of two tabs', async () => {
   assert.deepEqual(first.requests, [], 'not again the same day');
 });
 
+// v2.9.1: a page whose BUR was open is asked about again an hour after
+// its check, whenever a run comes (the list page's or the panel's).
+const HOUR = 60 * 60 * 1000;
+const FINISHED = {
+  ...WORLD,
+  topics: {7: {}, 8: {}},
+  burs: [
+    {id: 20, status: 'approved', forum_topic_id: 7, forum_post_id: 9},
+    {id: 21, status: 'rejected', forum_topic_id: 7, forum_post_id: 30},
+    {id: 22, status: 'approved', forum_topic_id: 8, forum_post_id: 11},
+  ],
+};
+
+/** Sets this browser's last hourly look at open BURs. */
+async function setOpenBurClaim(pfp, value) {
+  const requestToPromise = pfp.probe('requestToPromise');
+  await pfp.probe('withStore')('settings', 'readwrite', (store) =>
+    requestToPromise(store.put({key: 'pendingCheckedAt:1', value})));
+}
+
+test('pages whose BUR was open are asked again an hour after their check',
+    async () => {
+      const indexedDB = new IDBFactory();
+      const pfp = script(danbooru(FINISHED), indexedDB);
+      const records = await seed(pfp, [{url: '/forum_topics/7'},
+        {url: '/forum_posts/11'}, {url: '/bulk_update_requests/21'},
+        {url: '/forum_posts/9'}, {url: '/posts/1'}]);
+      const [topic, post, bur, recent, other] = records.map((r) => r.id);
+      const old = Date.now() - HOUR - 1000;
+      await putPageState(pfp, [topic],
+          {check: {checkedAt: old, pendingBurs: 2}});
+      await putPageState(pfp, [post],
+          {check: {checkedAt: old, bur: 'processing'}});
+      await putPageState(pfp, [bur], {check: {checkedAt: old, bur: 'pending'}});
+      await putPageState(pfp, [recent],
+          {check: {checkedAt: Date.now() - HOUR / 2, bur: 'pending'}});
+      await putPageState(pfp, [other], {check: {checkedAt: old}});
+
+      await pfp.probe('checkPageStates')(ME, undefined, 'unchecked');
+      const found = await findingsByPath(pfp);
+      assert.deepEqual(found['/forum_topics/7'], {});
+      assert.deepEqual(found['/forum_posts/11'], {bur: 'approved'});
+      assert.deepEqual(found['/bulk_update_requests/21'], {bur: 'rejected'});
+      assert.deepEqual(found['/forum_posts/9'], {bur: 'pending'},
+          'checked half an hour ago: not yet');
+      assert.ok(!paths(pfp).includes('/posts.json'), 'no BUR: not asked');
+      const forumPosts = pfp.requests.map((r) => new URL(r, SITE))
+          .filter((url) => url.pathname === '/forum_posts.json')
+          .map((url) => url.searchParams.get('search[id]'));
+      assert.deepEqual(forumPosts, ['11']);
+    });
+
+test('the hourly look at open BURs is one tab\'s, once an hour',
+    async () => {
+      const indexedDB = new IDBFactory();
+      const respond = danbooru(FINISHED);
+      const first = script(respond, indexedDB);
+      const records = await seed(first, [{url: '/forum_posts/11'}]);
+      const ids = records.map((r) => r.id);
+      const stillOpen = () => putPageState(first, ids,
+          {check: {checkedAt: Date.now() - 2 * HOUR, bur: 'pending'}});
+      await stillOpen();
+      const tabs = [script(respond, indexedDB), script(respond, indexedDB)];
+      await Promise.all(tabs.map((tab) =>
+        tab.probe('checkPageStates')(ME, undefined, 'unchecked')));
+      assert.deepEqual(tabs.flatMap(paths).sort(),
+          ['/bulk_update_requests.json', '/forum_posts.json']);
+      assert.deepEqual((await findingsByPath(first))['/forum_posts/11'],
+          {bur: 'approved'});
+
+      // Open again within the hour: not asked, though the check says so.
+      await stillOpen();
+      await first.probe('checkPageStates')(ME, undefined, 'unchecked');
+      assert.deepEqual(first.requests, [], 'the hour is taken');
+
+      // An hour later it is.
+      await setOpenBurClaim(first, Date.now() - HOUR - 1000);
+      await first.probe('checkPageStates')(ME, undefined, 'unchecked');
+      assert.deepEqual(paths(first),
+          ['/forum_posts.json', '/bulk_update_requests.json']);
+    });
+
+test('the list page asks again about open BURs after the day\'s round',
+    async () => {
+      const indexedDB = new IDBFactory();
+      const respond = danbooru(WORLD);
+      const pfp = script(respond, indexedDB);
+      const records = await seed(pfp, [{url: '/forum_topics/7'},
+        {url: '/posts/1'}]);
+      await pfp.probe('checkPageStates')(ME);
+      assert.deepEqual((await findingsByPath(pfp))['/forum_topics/7'],
+          {deleted: true, locked: true, pendingBurs: 2});
+      pfp.requests.length = 0;
+
+      // The day's round is done; the BURs are dealt with an hour later.
+      const later = script(danbooru(FINISHED), indexedDB);
+      await putPageState(later, [records[0].id], {check:
+        {checkedAt: Date.now() - HOUR - 1000, pendingBurs: 2}});
+      await setOpenBurClaim(later, Date.now() - HOUR - 1000);
+      await later.probe('checkPageStates')(ME);
+      assert.deepEqual(paths(later),
+          ['/forum_topics.json', '/bulk_update_requests.json']);
+      assert.deepEqual((await findingsByPath(later))['/forum_topics/7'], {});
+    });
+
 test('pages saved or moved after the day\'s check are asked about at once',
     async () => {
       const indexedDB = new IDBFactory();

@@ -4,6 +4,11 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.9.1] - 2026-12-20
+
+### Fixed
+- **PENDING goes soon after a bulk update request is approved or rejected.** A saved request, or a forum post or topic with one, kept showing **PENDING** in the list and the quick panel until the next day's round. Now, when the list page or the quick panel opens and the page's last check is an hour old or more, it is asked about again (one tab of several asks, at most once an hour). Pages without a pending request are still checked once a day.
+
 ## [2.9.0] - 2026-12-20
 
 ### Added

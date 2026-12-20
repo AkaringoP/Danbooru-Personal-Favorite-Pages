@@ -127,6 +127,8 @@ function dailyCheckKey(userId: UserId, kind: DailyCheckKind): string {
  * @param userId
  * @param kind
  * @param now
+ * @param interval How long a claim holds: a day, or an hour for the
+ *     pages whose BUR was open (`pending`).
  * @return The last check's time (0 if never) once claimed; null when the
  *     next check is not due yet.
  */
@@ -134,13 +136,14 @@ export function claimDailyCheck(
   userId: UserId,
   kind: DailyCheckKind,
   now: number,
+  interval = DAILY_CHECK_INTERVAL_MS,
 ): Promise<number | null> {
   const key = dailyCheckKey(userId, kind);
   return withStore(STORE_SETTINGS, 'readwrite', async store => {
     const row = await requestToPromise(store.get(key));
     const last = row && Number.isFinite(row.value) ? row.value : 0;
     // A time ahead of now (a clock set back since) holds nothing up.
-    if (last <= now && now - last < DAILY_CHECK_INTERVAL_MS) return null;
+    if (last <= now && now - last < interval) return null;
     await requestToPromise(store.put({key, value: now}));
     return last;
   });
