@@ -4,7 +4,7 @@
  *     script on the page: what deletes something asks for it (final
  *     review R17). A test build takes every event, as jsdom's are never
  *     trusted; the published build is tested for it by itself
- *     (sync-settings.test.mjs).
+ *     (sync-settings.test.mts).
  */
 export function isUserEvent(event: Event): boolean {
   return event.isTrusted || import.meta.env.MODE === 'test';

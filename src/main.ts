@@ -264,7 +264,7 @@ window.addEventListener('pageshow', event => {
 });
 
 // Test builds only (vite build --mode test): the names the tests reach
-// (test/harness.mjs). A production build drops this branch and the hook.
+// (test/harness.mts). A production build drops this branch and the hook.
 if (import.meta.env.MODE === 'test') {
   exposeForTests({
     startAfreshFor,
