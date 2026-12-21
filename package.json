@@ -11,7 +11,7 @@
     "lint": "gts lint",
     "fix": "gts fix",
     "pretest": "npm run build:test && npm run build",
-    "test": "node --test \"test/*.test.mjs\""
+    "test": "node --test \"test/*.test.mts\""
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

@@ -131,7 +131,7 @@ src/
 test/               node:test + jsdom + fake-indexeddb, against the built bundle
 ```
 
-The layer graph and the other source rules (no `innerHTML`, `fetch` in two modules only, the userscript manager's APIs under `features/sync/` only) are enforced by `test/architecture.test.mjs`. [CLAUDE.md](./CLAUDE.md) holds the full set of invariants and design decisions.
+The layer graph and the other source rules (no `innerHTML`, `fetch` in two modules only, the userscript manager's APIs under `features/sync/` only) are enforced by `test/architecture.test.mts`. [CLAUDE.md](./CLAUDE.md) holds the full set of invariants and design decisions.
 
 ### Local commands
 

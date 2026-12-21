@@ -19,8 +19,9 @@ import gtsIgnores from 'gts/eslint.ignores.js';
 export default defineConfig([
   // Ignore build output and ESLint's own config file (which gts's TS
   // parser tries to parse as a script despite `type: "module"` in
-  // package.json). Also left out: the node:test suite (plain .mjs in the
-  // Google JavaScript style) and its fixtures, the v1.x release among them.
+  // package.json). Also left out: the node:test suite (plain JavaScript in
+  // .mts files, in the Google JavaScript style) and its fixtures, the v1.x
+  // release among them.
   {
     ignores: [...gtsIgnores, 'dist/', 'test/', 'eslint.config.js'],
   },

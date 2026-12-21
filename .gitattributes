@@ -1,9 +1,7 @@
-# Copies of earlier releases the tests run (harness.test.mjs,
-# watch-field.test.mjs, sync-scenarios.test.mjs): bundles, not sources,
+# Copies of earlier releases the tests run (harness.test.mts,
+# watch-field.test.mts, sync-scenarios.test.mts): bundles, not sources,
 # so GitHub leaves them out of the repository's languages.
 test/fixtures/*.user.js linguist-vendored
-# The test suite and the lint config are plain JavaScript that never goes
-# into the userscript, which is built from src/ alone; GitHub's language
-# bar counts only what the script is written in.
-test/*.mjs linguist-detectable=false
+# The lint config is JavaScript that never goes into the userscript; the
+# tests are .mts files, so they count as the TypeScript they run with.
 eslint.config.js linguist-detectable=false
