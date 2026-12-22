@@ -1,6 +1,7 @@
-# Checks every pull request to `main` and every push to it, and publishes
-# each push to `main` as the release: the `build` branch, a one-commit
-# branch holding just the bundle, which installs update from:
+# Checks every pull request to `develop` and `main` and every push to
+# `main`, and publishes each push to `main` as the release: the `build`
+# branch, a one-commit branch holding just the bundle, which installs
+# update from:
 #   https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/raw/refs/heads/build/PersonalFavoritePages.user.js
 #
 # Until v2.4.0 the release was on the AkaringoP/JavaScripts monorepo's
@@ -17,7 +18,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:

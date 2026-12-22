@@ -149,10 +149,11 @@ npm run build:dev    # dist/dev/: the "(dev)" variant
 
 ### Branching strategy
 
-- `main` — releases only, always deployable. No direct commits; work arrives through pull requests.
-- `feature/*`, `hotfix/*` — working branches.
+- `main` — releases only, always deployable. No direct commits; it takes `develop` at release time.
+- `develop` — what the next release will hold, and where pull requests go.
+- `feature/*`, `hotfix/*` — working branches, from `develop` and back to it.
 - `build` — just the bundled `PersonalFavoritePages.user.js` (the `@updateURL` / `@downloadURL` target). CI publishes it on every push to `main`.
-- `testbuild` — the same, built from working branches as "Danbooru Personal Favorite Pages (dev)", which installs beside the release.
+- `testbuild` — the same, built from `develop` and working branches as "Danbooru Personal Favorite Pages (dev)", which installs beside the release.
 
 ### Testing
 

@@ -9,7 +9,7 @@ const RAW_URL = `${REPO_URL}/raw/refs/heads`;
 /**
  * Where each published build lives, at the branch's root: production on
  * the build branch (.github/workflows/build.yml), the development variant
- * on testbuild, which every push to a working branch replaces
+ * on testbuild, which every push to develop or a working branch replaces
  * (.github/workflows/testbuild.yml). Until v2.4.0 both were on the
  * AkaringoP/JavaScripts monorepo's branches of the same names; its build
  * branch keeps v2.4.1, which points here, so installs from there move over
