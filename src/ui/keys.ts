@@ -57,15 +57,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
 /**
  * @param event
  * @return Whether a hotkey may act on this key press: not while
- *     typing, composing, repeating or with one of our overlays or a
- *     modal window of Danbooru's open. Danbooru's modals (the `?` key's
- *     shortcuts, the saved search window) were jQuery UI's, which take the
- *     focus back from anything outside them (jquery-ui 1.14.2 dialog.js,
- *     _allowInteraction; shortcuts.js, danbooru/danbooru 03c4210): a
- *     window of ours over one could not be typed in (final review R31).
- *     Since danbooru 5ea9b78 (2026-12-15) they are non-modal
- *     `<dialog class="dialog-component">`s and no jQuery UI modal is left,
- *     so the check finds nothing there; it stays for a page that still has one.
+ *     typing, composing, repeating or with one of our overlays open.
+ *     Danbooru's own windows (the `?` key's shortcuts, the saved search
+ *     window, the tag edit dialog) are non-modal `<dialog>`s since danbooru
+ *     5ea9b78 and 8ac3990 (2026-12-15, 2026-12-21), and b34803c took the
+ *     jQuery UI dialog out, so no modal of Danbooru's takes the focus back
+ *     from a window of ours any more (R31 waited for `.ui-widget-overlay`).
  */
 export function isHotkeyEvent(event: KeyboardEvent): boolean {
   return (
@@ -73,7 +70,6 @@ export function isHotkeyEvent(event: KeyboardEvent): boolean {
     !event.isComposing &&
     !event.defaultPrevented &&
     !isTypingTarget(event.target) &&
-    !isOverlayOpen() &&
-    !document.querySelector('.ui-widget-overlay')
+    !isOverlayOpen()
   );
 }

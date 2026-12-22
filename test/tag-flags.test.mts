@@ -4,8 +4,9 @@
  * categories, and following the box as it changes. The form follows
  * danbooru/danbooru 70794d9 posts/partials/show/_edit.html.erb,
  * TagEditorComponent (with and without the colored tag input beta) and
- * related_tags/_container.html.erb; the edit dialog follows posts.js
- * open_edit_dialog / close_edit_dialog. The counter before 5ae5759
+ * related_tags/_container.html.erb; the edit dialog follows danbooru
+ * 8ac3990's (a <dialog> on <body>; tag_editor_dialog.js TagEditorDialog
+ * since 4189d92). The counter before 5ae5759
  * (tag_counter.js) is the `old` form.
  */
 import {test, after} from 'node:test';
@@ -273,21 +274,24 @@ test('in the edit dialog the row sits between "Tags" and the box',
       const pfp = await postPage('touhou');
       await waitFor(() => flags(pfp).length === 1);
       const {document} = pfp;
-      // posts.js: the same form node moves into #edit-dialog, inside
-      // jQuery UI's wrapper on <body>; closing gives it back.
-      const wrapper = document.createElement('div');
-      wrapper.className = 'ui-dialog';
-      const dialog = document.createElement('div');
+      // dialog.js moves the <dialog> to <body>; opening moves the same form
+      // node into its .dialog-content, closing gives it back.
+      const dialog = document.createElement('dialog');
       dialog.id = 'edit-dialog';
-      dialog.append(document.getElementById('form'));
-      wrapper.append(dialog);
-      document.body.append(wrapper);
+      dialog.className = 'dialog-component';
+      const content = document.createElement('div');
+      content.className = 'dialog-content';
+      dialog.append(content);
+      document.body.append(dialog);
+      await settle(20);
+      content.append(document.getElementById('form'));
+      dialog.setAttribute('open', '');
       await waitFor(() => pfp.$('#pfp-tag-flags').nextElementSibling ===
         pfp.$('div.post_tag_string'));
       assert.ok(pfp.$('#edit-dialog #pfp-tag-flags'));
 
+      dialog.removeAttribute('open');
       document.getElementById('edit').append(document.getElementById('form'));
-      wrapper.remove();
       await waitFor(() =>
         pfp.$('#pfp-tag-flags').nextElementSibling.id ===
           'related-tags-container');
@@ -313,9 +317,10 @@ test('in the edit dialog the row stays out of the colored tag input',
     });
 
 test('the row keeps its own display whatever is written on it', async () => {
-  // Closing Danbooru's edit dialog runs jQuery's show() on what stands
-  // before the tag box (posts.js close_edit_dialog, 03c4210), which writes
-  // display: block on a hidden row (final review R22). Only rules marked
+  // Closing Danbooru's edit dialog ran jQuery's show() on what stood
+  // before the tag box (posts.js close_edit_dialog, 03c4210; gone since
+  // 5ae5759), which wrote display: block on a hidden row (final review
+  // R22). Only rules marked
   // important win over that; jsdom does not apply them, so the rules are
   // checked here, and the outcome was checked in Chromium.
   const pfp = await postPage('touhou');

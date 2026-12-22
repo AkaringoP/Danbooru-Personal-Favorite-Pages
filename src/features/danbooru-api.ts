@@ -4,8 +4,9 @@
 // (pageFetch). Danbooru's search rules are from
 // danbooru/danbooru 317f586 (the site ran 8980b0a, an ancestor, on
 // 2026-12-03; unchanged at 03c4210, checked 2026-12-04):
-// `search[id]=1,2` is RangeParser's list (QUERY_LIMIT at
-// most; more gives an empty list), `search[name_space]` is an exact
+// `search[id]=1,2` is RangeParser's list (QUERY_LIMIT at most; more is
+// a 422 since danbooru 4948f7c, 2026-12-20, an empty list before; so is
+// a value that reads as no number), `search[name_space]` is an exact
 // match on names split at spaces (SEARCH_LIST_MAX at most; more is a
 // 422), `only` trims the fields, and `limit` goes up to QUERY_LIMIT
 // (POST_QUERY_LIMIT for posts).

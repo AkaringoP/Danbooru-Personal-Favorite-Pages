@@ -2,7 +2,7 @@
  * Danbooru's swipe navigation (swipeable.js, danbooru/danbooru 03c4210):
  * on post searches, posts and forum topics it reads touchstart and
  * touchend on document.body and turns a quick sideways swipe into the next
- * or previous page, leaving out only form fields and its own .ui-dialog.
+ * or previous page, leaving out only form fields and dialogs.
  * Touches that start in the script's windows and its memo flags stay
  * there (final review R23): a swipe that closes the drawer, or one over
  * the save dialog, used to turn the page and lose what was typed.
