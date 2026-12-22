@@ -1,12 +1,12 @@
-# Checks every push to a working branch and publishes its development
-# variant to the `testbuild` branch, so the user can install it on PC and
-# phone and get every push as a Tampermonkey update:
+# Checks every push to `develop` or a working branch and publishes its
+# development variant to the `testbuild` branch, so the user can install it
+# on PC and phone and get every push as a Tampermonkey update:
 #   https://github.com/AkaringoP/Danbooru-Personal-Favorite-Pages/raw/refs/heads/testbuild/PersonalFavoritePages.user.js
 # The variant is named "Danbooru Personal Favorite Pages (dev)" with its own
 # namespace, so it installs beside the release (turn one of them off).
 #
-# `testbuild` is a one-commit branch holding just that file. Every working
-# branch publishes to it, so the latest push wins; the source commit is in
+# `testbuild` is a one-commit branch holding just that file. `develop` and
+# every working branch publish to it, so the latest push wins; the source commit is in
 # the commit message. Releases go to `build` from build.yml on `main`.
 #
 # Modelled on Danbooru-Mobile-Note-Assist's publish-build.yml: the build job
@@ -19,6 +19,7 @@ name: Testbuild
 on:
   push:
     branches:
+      - develop
       - 'claude/**'
       - 'feature/**'
       - 'hotfix/**'
