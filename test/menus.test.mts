@@ -390,32 +390,6 @@ test('the keyboard shortcuts page gets a Favorite Pages box after Favorite ' +
   assert.equal(loaded.$$('.pfp-shortcuts').length, 1);
 });
 
-test('the ? window is noticed when Danbooru fills it in later', async () => {
-  const loaded = loadScript({
-    url: `${SITE}/posts`, title: 'Posts | Danbooru',
-    body: danbooruBody('<div id="c-posts"></div>'),
-  });
-  await pageReady(loaded);
-  assert.equal(loaded.$('.pfp-shortcuts'), null);
-
-  // Some other jQuery UI dialog first: not the shortcuts, left alone.
-  const other = loaded.document.createElement('div');
-  other.className = 'ui-dialog';
-  other.innerHTML = '<h2>Something else</h2>';
-  loaded.document.body.appendChild(other);
-  await settle();
-  assert.equal(loaded.$('.pfp-shortcuts'), null);
-
-  const dialog = loaded.document.createElement('div');
-  dialog.className = 'ui-dialog ui-widget';
-  dialog.innerHTML = SHORTCUTS;
-  loaded.document.body.appendChild(dialog);
-  await waitFor(() => dialog.querySelector('.pfp-shortcuts') !== null);
-  assert.equal(dialog.querySelectorAll('.pfp-shortcuts').length, 1);
-  assert.equal(dialog.querySelector('.pfp-shortcuts h2').textContent,
-      'Favorite Pages');
-});
-
 test('the ? window Danbooru opens as a dialog component gets the box too',
     async () => {
       const loaded = loadScript({

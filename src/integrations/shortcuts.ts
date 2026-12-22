@@ -13,7 +13,7 @@ import {hotkeyKeys} from '../ui/keys';
 const SHORTCUTS_PATH = '/static/keyboard_shortcuts';
 const SHORTCUTS_SECTION_CLASS = 'pfp-shortcuts';
 /** Danbooru's windows the ? key's shortcuts may be put in. */
-const SHORTCUTS_WINDOWS = 'dialog.dialog-component, .ui-dialog';
+const SHORTCUTS_WINDOWS = 'dialog.dialog-component';
 
 /**
  * Danbooru's keyboard shortcuts get a "Favorite Pages" box after
@@ -21,7 +21,8 @@ const SHORTCUTS_WINDOWS = 'dialog.dialog-component, .ui-dialog';
  * (/static/keyboard_shortcuts), and in the window the ? key opens over
  * any page, which Danbooru appends to <body> filled from that page's HTML:
  * a `<dialog class="dialog-component">` (dialog.js, Dialog.open; danbooru
- * 5ea9b78, 2026-12-15), a jQuery UI `.ui-dialog` before it.
+ * 5ea9b78, 2026-12-15; a jQuery UI `.ui-dialog` before it, a widget
+ * Danbooru no longer has since b34803c, 2026-12-21).
  * The list page's q is left out: it is Danbooru's own "Focus search box",
  * which the list's filter answers.
  */

@@ -4,6 +4,13 @@ All notable changes to **Danbooru Personal Favorite Pages** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC, the day the release reached `main`. Up to 2.4.0 the script lived in [AkaringoP/JavaScripts](https://github.com/AkaringoP/JavaScripts): the links of those releases, and the commit hashes their entries name, are that repository's (this repository's history was rewritten from it, so its hashes differ).
 
+## [2.9.2] - 2026-12-22
+
+Checked against Danbooru's code at danbooru/danbooru `24960c2`; the live site's on 2026-12-22, `f3daafd`, includes every change named here but `4189d92`.
+
+### Changed
+- **Nothing left that waits for Danbooru's old jQuery UI windows.** Danbooru's windows are its own `<dialog>`s now, the post's **Edit tags** window too since 2026-12-21 (`8ac3990`), and the jQuery UI windows are gone from the site (`b34803c`). The keys **Shift+B** and **Shift+L** no longer look for a jQuery UI window to wait for, and the `?` key's window is looked for only as Danbooru opens it now. Nothing changes in use: the memo flags follow the tag box into the Edit tags window and back as before.
+
 ## [2.9.1] - 2026-12-20
 
 ### Fixed

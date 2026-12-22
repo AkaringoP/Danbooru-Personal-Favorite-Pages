@@ -526,7 +526,8 @@ export const PENDING_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 export const QUERY_MAX_CHARS = 4000;
 /**
  * Danbooru's largest `limit`, and the most ids RangeParser takes in
- * `search[id]=1,2` or `id:1,2` (more gives an empty list, not an error).
+ * `search[id]=1,2` or `id:1,2` (MAX_ITEMS; more is a 422 error since
+ * danbooru 4948f7c, an empty list before).
  */
 export const QUERY_LIMIT = 1000;
 /** The most posts one /posts.json page holds (PostSets::Post). */

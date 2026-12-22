@@ -8,8 +8,12 @@
 // colored tag input beta's `.colored-tag-input` round the box
 // (colored_tag_input.js, 514a1bc), `#related-tags-container`
 // (_container.html.erb, upload_post_component), and the edit dialog
-// `#edit-dialog`, which takes the same `form#form` node and gives it back
-// on close (posts.js open_edit_dialog / close_edit_dialog).
+// `dialog#edit-dialog.dialog-component`, a `<dialog>` of Danbooru's
+// (jQuery UI's before danbooru 8ac3990, 2026-12-21), moved to <body> when
+// it is first opened (at load since 4189d92), which takes the same
+// `form#form` node into its `.dialog-content` while it is open and gives
+// it back on close (tag_editor_dialog.js TagEditorDialog, 4189d92; in
+// posts.js before).
 import {LOG_PREFIX} from '../config';
 import {
   buildMemoIndex,
@@ -214,8 +218,9 @@ export async function initTagFlags(user: User): Promise<void> {
   if (overlay) new MutationObserver(soon).observe(overlay, {childList: true});
   setInterval(() => refresh(), POLL_MS);
 
-  // The edit dialog: opening adds jQuery UI's wrapper to <body>; closing
-  // hands the form back to its place. Either way the row moves with it.
+  // The edit dialog: opening moves the form out of its place into the
+  // dialog, closing hands it back. Either way the row moves with it. <body>
+  // is watched too, for a Danbooru that puts the form's dialog there.
   const home = field.form?.parentElement;
   const onMove = () => {
     placeRow(row.element, field);

@@ -119,24 +119,15 @@ test('Shift+B and Shift+L give way where Danbooru has them', async () => {
   await waitFor(() => pfp.$('#pfp-dialog') !== null);
 });
 
-test('the keys wait while a modal window of Danbooru\'s is open', async () => {
-  // The `?` key's shortcuts window is a jQuery UI modal: it takes the
-  // focus back from anything outside it (jquery-ui 1.14.2 dialog.js,
-  // _allowInteraction), so a window of ours over it could not be typed in
-  // (shortcuts.js, danbooru/danbooru 03c4210; final review R31).
+test('the keys act while a window of Danbooru\'s is open', async () => {
+  // Danbooru's windows (the `?` key's shortcuts, the tag edit dialog) are
+  // non-modal <dialog>s since danbooru 5ea9b78 and 8ac3990, and b34803c
+  // took the jQuery UI dialog out: nothing of Danbooru's holds the focus
+  // any more, so the keys no longer wait (R31 waited for its overlay).
   const pfp = await ready({
-    body: danbooruBody('<div class="ui-dialog ui-widget ui-front" ' +
-      'role="dialog"><div>Keyboard Shortcuts</div></div>' +
-      '<div class="ui-widget-overlay ui-front"></div>'),
+    body: danbooruBody('<dialog class="dialog-component" open>' +
+      '<div class="dialog-content">Keyboard Shortcuts</div></dialog>'),
   });
-  for (const code of ['KeyB', 'KeyL']) {
-    assert.equal(press(pfp, code, {shiftKey: true}).defaultPrevented, false,
-        code);
-  }
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(pfp.$('#pfp-dialog'), null);
-  assert.equal(pfp.$('.pfp-popover'), null);
-  pfp.$('.ui-widget-overlay').remove();
   await openByKey(pfp);
 });
 
