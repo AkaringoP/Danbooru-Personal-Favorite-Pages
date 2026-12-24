@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.9.3] - 2026-12-24
+
+Checked against Danbooru's code at danbooru/danbooru `b63e8c6`; the live site's on 2026-12-24, `2ba6c60`, includes both changes named here.
+
+### Fixed
+- **A user's settings page cannot be saved at its new address either.** Danbooru moved `/users/<id>/edit` to `/users/<id>/settings` on 2026-12-22 (`1c5695a`), and the new address was not among those refused; `/settings`, which Danbooru's own menu opens, always was.
+
 ## [2.9.2] - 2026-12-22
 
 Checked against Danbooru's code at danbooru/danbooru `24960c2`; the live site's on 2026-12-22, `f3daafd`, includes every change named here but `4189d92`.
