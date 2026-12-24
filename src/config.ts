@@ -306,9 +306,11 @@ export const DENY_RULES: readonly DenyRule[] = Object.freeze([
   {reason: 'account', pattern: /^\/\.well-known\/change-password$/},
   {reason: 'account', pattern: /^\/maintenance\/user\/deletion$/},
   // Writing and editing forms: Rails' new / edit routes plus the personal
-  // settings page (Resolved 17), except the two that work as tools.
+  // settings page (Resolved 17), except the two that work as tools. A
+  // user's settings are at /users/<id>/settings since danbooru 1c5695a
+  // (2026-12-22), where /users/<id>/edit now redirects.
   {reason: 'form', pattern: /\/(?:new|edit)$/, except: SAVABLE_FORM_PATTERN},
-  {reason: 'form', pattern: /^\/settings$/},
+  {reason: 'form', pattern: /^\/(?:users\/[^/]+\/)?settings$/},
   {reason: 'self', pattern: new RegExp(`^${LIST_PATH}/?$`)},
 ]);
 // body[data-action] values of Danbooru's static error pages (Resolved 15).

@@ -19,15 +19,23 @@ import {
 /**
  * The post page's edit section, tags as given; hidden as a post page has
  * it until the Edit tab (posts/show.html.erb, danbooru/danbooru 03c4210).
- * `colored`: the colored tag input beta's box round the tag box;
+ * `colored`: the colored tag input beta's box round the tag box, inside
+ * `div.input` as since danbooru 80bc0c0, or round it (`'outside'`) before;
  * `old`: the counter and layout before 5ae5759.
  */
 function editForm(tags, related = '', hidden = false,
     {colored = false, old = false} = {}) {
   const style = hidden ? ' style="display: none;"' : '';
-  const box = `<div class="input text optional post_tag_string">
-  <textarea id="post_tag_string" name="post[tag_string]">${tags}</textarea>
+  const textarea =
+    `<textarea id="post_tag_string" name="post[tag_string]">${tags}</textarea>`;
+  const inColored = (content) => `<div class="colored-tag-input">
+  <div class="colored-tag-input-overlay" aria-hidden="true"></div>
+  ${content}
  </div>`;
+  const inInput = (content) =>
+    `<div class="input text optional post_tag_string">${content}</div>`;
+  const box = colored === 'outside' ? inColored(inInput(textarea)) :
+    inInput(colored ? inColored(textarea) : textarea);
   const editor = old ? `
  <div class="flex justify-between">
   <span class="inline-flex"><label for="post_tag_string">Tags</label>
@@ -43,10 +51,7 @@ function editForm(tags, related = '', hidden = false,
    <a id="open-edit-dialog" href="#">»</a></span>
   <span class="tag-count text-muted text-sm">0 / 20 tags</span>
  </div>
- ${colored ? `<div class="colored-tag-input">
-  <div class="colored-tag-input-overlay" aria-hidden="true"></div>
-  ${box}
- </div>` : box}
+ ${box}
 </div>`;
   return `<section id="edit"${style}><form id="form" class="simple_form"
  action="/posts/1" method="post">
@@ -297,12 +302,13 @@ test('in the edit dialog the row sits between "Tags" and the box',
           'related-tags-container');
     });
 
-test('in the edit dialog the row stays out of the colored tag input',
-    async () => {
-      // colored_tag_input.js places its overlay over the tag box when the
-      // box's size changes; a row inside its box, above the tag box, would
-      // move the text and leave the colours behind.
-      const pfp = await postPage('touhou', {colored: true});
+for (const colored of [true, 'outside']) {
+  test('in the edit dialog the row stays out of the colored tag input' +
+    (colored === 'outside' ? ' (before 80bc0c0)' : ''), async () => {
+      // The tag box and the overlay each fill the colored tag input's box
+      // (colored_tag_input.css, 80bc0c0); a row inside it, above the tag
+      // box, would move the text and leave the colours behind.
+      const pfp = await postPage('touhou', {colored});
       await waitFor(() => flags(pfp).length === 1);
       const {document} = pfp;
       const dialog = document.createElement('div');
@@ -313,8 +319,13 @@ test('in the edit dialog the row stays out of the colored tag input',
         pfp.$('.colored-tag-input'));
       assert.equal(pfp.$('.colored-tag-input #pfp-tag-flags'), null);
       assert.equal(pfp.$('#pfp-tag-flags').parentElement,
-          pfp.$('.tag-editor'));
+          pfp.$(colored === 'outside' ? '.tag-editor' : 'div.post_tag_string'));
+
+      document.getElementById('edit').append(document.getElementById('form'));
+      await waitFor(() => pfp.$('#pfp-tag-flags').nextElementSibling.id ===
+        'related-tags-container');
     });
+}
 
 test('the row keeps its own display whatever is written on it', async () => {
   // Closing Danbooru's edit dialog ran jQuery's show() on what stood
