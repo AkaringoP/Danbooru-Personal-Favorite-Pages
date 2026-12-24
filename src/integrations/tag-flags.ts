@@ -6,7 +6,7 @@
 // counter `.tag-count` (TagEditorComponent, tag_editor.js; before
 // 5ae5759 the counter was `[data-tag-counter]`, tag_counter.js), the
 // colored tag input beta's `.colored-tag-input` round the box
-// (colored_tag_input.js, 514a1bc), `#related-tags-container`
+// (colored_tag_input.js, 80bc0c0), `#related-tags-container`
 // (_container.html.erb, upload_post_component), and the edit dialog
 // `dialog#edit-dialog.dialog-component`, a `<dialog>` of Danbooru's
 // (jQuery UI's before danbooru 8ac3990, 2026-12-21), moved to <body> when
@@ -34,7 +34,7 @@ const TAG_COUNT = '.tag-count';
 /** The counter before 5ae5759, for a Danbooru that still has it. */
 const OLD_TAG_COUNTER = `[data-tag-counter][data-for="${TAG_FIELD}"]`;
 /**
- * The colored tag input beta (colored_tag_input.js, 514a1bc): a box round
+ * The colored tag input beta (colored_tag_input.js, 80bc0c0): a box round
  * the tag box whose overlay draws the tags in colour behind it, redrawn on
  * every change, the jQuery-only ones included.
  */
@@ -90,9 +90,11 @@ function isShown(element: Element): boolean {
  * Puts the row where it belongs: just before the related tags; in the
  * edit dialog, between the "Tags" line and the tag box, as the dialog's
  * top part is what stays in view. With the colored tag input the row goes
- * before its box, never in it: the overlay is placed over the tag box
- * once, when the box's size changes, so a row above the box inside it
- * would leave the colours a row's height off the text.
+ * before its box, never in it: the tag box and the overlay each fill that
+ * box, which has a height of its own and hides what runs over, so a row in
+ * it would push the text a row's height off its colours and out of the
+ * box. That box is inside `div.input` since danbooru 80bc0c0 (2026-12-22),
+ * round it before; the row goes just before it either way.
  * @param row
  * @param field The tag box.
  */
