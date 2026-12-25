@@ -279,6 +279,8 @@ test('the bell says why watching could not start', async () => {
     {url: '/artists/9', title: 'Nameless'},
     {url: '/posts?tags=c', title: 'Garbled'},
     {url: '/posts?tags=d', title: 'Unreachable'},
+    {url: '/posts?tags=e+f+g+h', title: 'Too long'},
+    {url: '/dmails?search[title]=x', title: 'Not allowed'},
   ];
   const {indexedDB} = await database(pages);
   const pfp = await openList(indexedDB, {
@@ -287,6 +289,11 @@ test('the bell says why watching could not start', async () => {
     '/artists.json?search[id]=9': [],
     '/posts.json?tags=c': () => jsonResponse({id: 1}),
     '/posts.json?tags=d': () => Promise.reject(new TypeError('offline')),
+    // Danbooru's answers to a search over the account's tag limit and to
+    // a page the account may not see (rescue_exception, 2ba6c60).
+    '/posts.json?tags=e f g h': () => jsonResponse({success: false}, 422),
+    '/dmails.json?search[title]=x': () =>
+      jsonResponse({success: false}, 403),
   });
   const tryWatch = async (title, text) => {
     pfp.$('#pfp-toast')?.remove();
@@ -306,9 +313,15 @@ test('the bell says why watching could not start', async () => {
   await tryWatch('Garbled', 'Danbooru could not be asked. Try again later.');
   await tryWatch('Unreachable',
       'Danbooru could not be asked. Try again later.');
+  await tryWatch('Too long', 'Danbooru refused this search (HTTP 422): ' +
+      'too many tags for this account, or a value it cannot read. It ' +
+      'cannot be watched as it is.');
+  await tryWatch('Not allowed', 'This account may not see this page on ' +
+      'Danbooru (HTTP 403), so it cannot be watched.');
   const stored = await storedRecords(pfp);
   assert.deepEqual(stored.map((record) => record.watch),
-      [undefined, undefined, undefined, undefined, undefined]);
+      [undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined]);
   const states = await pfp.probe('listPageStates')(1);
   assert.deepEqual([...states.values()].filter((state) => state.watch), []);
 });
