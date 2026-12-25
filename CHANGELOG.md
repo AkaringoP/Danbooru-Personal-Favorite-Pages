@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.9.4] - 2026-12-25
+
 ### Fixed
 - **Turning a watch on says when Danbooru refuses the page for good.** A search with more tags than the account may search at once (three below Gold), or a page the account may not see, said "Danbooru could not be asked (HTTP 422). Try again later.", though trying later changes nothing. It now says the account may not see the page (403), or that Danbooru refused the search (422).
 
