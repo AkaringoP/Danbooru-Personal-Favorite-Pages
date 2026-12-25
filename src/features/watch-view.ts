@@ -40,10 +40,27 @@ const START_MESSAGES: Record<StartOutcome, (url: string) => string> = {
 };
 
 /**
+ * What a refusal that waiting does not change says: the account may not
+ * see the page (403, Pundit's Access denied), or Danbooru does not take
+ * the search (422: more terms than the account's level may search, 3
+ * below Gold, or a value it cannot read; application_controller.rb's
+ * rescue_exception at danbooru 2ba6c60).
+ */
+const REFUSAL_MESSAGES: Readonly<Record<string, string>> = {
+  'HTTP 403':
+    'This account may not see this page on Danbooru (HTTP 403), so it ' +
+    'cannot be watched.',
+  'HTTP 422':
+    'Danbooru refused this search (HTTP 422): too many tags for this ' +
+    'account, or a value it cannot read. It cannot be watched as it is.',
+};
+
+/**
  * @param err What turning a watch on or off threw.
  * @return What to tell the user: a request to Danbooru that failed
  *     (getRows: an HTTP error, an answer that is not a list, no answer at
- *     all) is not a storage error.
+ *     all) is not a storage error, and one Danbooru refused for good is
+ *     not one to try again later.
  */
 function describeWatchError(err: unknown): string {
   const {message = '', name = ''} = (err || {}) as {
@@ -51,6 +68,7 @@ function describeWatchError(err: unknown): string {
     name?: unknown;
   };
   const text = String(message);
+  if (Object.hasOwn(REFUSAL_MESSAGES, text)) return REFUSAL_MESSAGES[text];
   if (/^HTTP [0-9]+$/.test(text)) {
     return `Danbooru could not be asked (${text}). Try again later.`;
   }
