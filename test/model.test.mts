@@ -211,13 +211,20 @@ test('a saved address points at the target its daily check asks about',
           {kind: 'tag', key: 'help:tag_aliases'},
           'asked about like any title; Danbooru knows no such tag');
       // As Danbooru reads a wiki address (WikiPage.find_by_id_or_title,
-      // normalize_title, to_param; danbooru/danbooru 03c4210; final review
+      // normalize_title, to_param; danbooru/danbooru 869a95d; final review
       // R29): digits alone are a page id, and a tag of digits is `~300`.
       assert.deepEqual(target('/wiki_pages/~300'), {kind: 'tag', key: '300'});
       assert.deepEqual(target('/wiki_pages/~Blue_Sky'),
           {kind: 'tag', key: 'blue_sky'});
       assert.deepEqual(target('/wiki_pages/__blue%20%20sky_'),
           {kind: 'tag', key: 'blue_sky'});
+      for (const front of ['~~', '_~', '~_', '%20~_~']) {
+        assert.deepEqual(target(`/wiki_pages/${front}Blue_Sky`),
+            {kind: 'tag', key: 'blue_sky'}, front);
+      }
+      assert.deepEqual(target('/wiki_pages/blue~sky~'),
+          {kind: 'tag', key: 'blue~sky~'}, 'only in front');
+      assert.equal(target('/wiki_pages/~~'), null, 'nothing left');
       for (const path of ['/posts', '/posts?tags=blue_sky', '/pools',
         '/pools/5/edit', '/users/1', '/posts/0', '/posts/2147483648',
         '/posts/99999999999999999999', '/artists/show_or_new?name=x',

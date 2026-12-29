@@ -15,10 +15,10 @@ export type Target =
 /**
  * The tag a wiki page's address names, read as Danbooru reads it
  * (WikiPage.find_by_id_or_title and normalize_title, danbooru/danbooru
- * 03c4210; final review R29): digits alone are the page's id, not a
- * title (a tag of digits is linked as `~300`, wikiPathOf); a title is
- * lower case, without a `~` in front, its spaces one underscore and none
- * at either end.
+ * 869a95d, 2026-12-28; final review R29): digits alone are the page's id,
+ * not a title (a tag of digits is linked as `~300`, wikiPathOf); a title
+ * is lower case, its spaces one underscore, with no `~` or underscore in
+ * front, however many and mixed, and no underscore at its end.
  * @param url A sanitized URL.
  * @return The tag; empty for a page by id and for other pages.
  */
@@ -34,10 +34,9 @@ export function wikiTagOf(url: string): string {
   if (/^\d+$/.test(title)) return '';
   return title
     .toLowerCase()
-    .replace(/^~/, '')
     .replace(/\s+/g, '_')
     .replace(/_+/g, '_')
-    .replace(/^_|_$/g, '');
+    .replace(/^[~_]+|_$/g, '');
 }
 
 /**
