@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+Checked against Danbooru's code at danbooru/danbooru `47cf04b`; the live site's on 2026-12-29, `dbde9fb`, includes both changes named here.
+
+### Fixed
+- **Danbooru's new page of login sessions cannot be saved.** `/login_sessions`, where an account sees the places it is logged in and logs them out (`82111b4`, 2026-12-29), is refused as an account security page, as API keys, password and two-factor pages are.
+- **A wiki address with several `~` or `_` in front is read as Danbooru reads it.** Since 2026-12-28 (`869a95d`) `/wiki_pages/~~touhou` and `/wiki_pages/_~touhou` open the wiki page of touhou; the script took them for a tag named `~touhou`, so their status, memo flag and watch looked for a tag that does not exist. Danbooru's own links (`~300`) were always read right.
+
 ## [2.9.4] - 2026-12-25
 
 ### Fixed
