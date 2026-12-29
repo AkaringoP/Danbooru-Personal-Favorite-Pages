@@ -300,7 +300,12 @@ export const DENY_RULES: readonly DenyRule[] = Object.freeze([
     reason: 'account',
     pattern: new RegExp(`^/users/[^/]+/(?:${ACCOUNT_SUBPAGES})(?:/|$)`),
   },
-  {reason: 'account', pattern: /^\/(?:api_keys|password)(?:\/|$)/},
+  // /login_sessions: where the account is logged in, since danbooru 82111b4
+  // (2026-12-29).
+  {
+    reason: 'account',
+    pattern: /^\/(?:api_keys|login_sessions|password)(?:\/|$)/,
+  },
   {reason: 'account', pattern: /^\/users\/(?:[^/]+\/)?deactivate$/},
   // Redirects to /password/edit and /users/deactivate.
   {reason: 'account', pattern: /^\/\.well-known\/change-password$/},
