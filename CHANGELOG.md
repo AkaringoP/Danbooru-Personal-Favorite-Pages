@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.9.5] - 2026-12-29
+
 Checked against Danbooru's code at danbooru/danbooru `47cf04b`; the live site's on 2026-12-29, `dbde9fb`, includes both changes named here.
 
 ### Fixed
